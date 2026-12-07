@@ -1,196 +1,206 @@
 # Sen614
 
-Launcher gráfico independente e de código aberto, escrito em Rust (Iced), criado exclusivamente para simplificar a preparação do ambiente Linux, a configuração e a execução do port **VIctory-xmem** no Fedora Linux com GPU AMD.
+**English** | [Português (Brasil)](README.pt-BR.md)
 
-> **Aviso importante — Política Antipirataria e Conformidade Legal**
+An independent, open-source graphical launcher written in Rust (Iced), created exclusively to simplify Linux environment preparation, configuration, and execution of the **VIctory-xmem** port on Fedora Linux with an AMD GPU.
+
+## Video demonstration
+
+See how Sen614 works in this demonstration video:
+
+[![Watch the Sen614 demonstration on YouTube](https://img.youtube.com/vi/xguVZ6WAhfA/hqdefault.jpg)](https://youtu.be/xguVZ6WAhfA)
+
+**[▶ Watch the demonstration on YouTube](https://youtu.be/xguVZ6WAhfA)**
+
+> **Important notice — Anti-piracy policy and legal compliance**
 >
-> * O **Sen614 não incentiva, não facilita, não tolera e não tem qualquer vínculo com pirataria**.
-> * O aplicativo **não baixa, não hospeda, não distribui, não indexa e não inclui arquivos de jogos, ROMs, ISOs de jogos, chaves criptográficas de jogos ou firmwares de consoles**. Os downloads técnicos do instalador são o port, seus runtimes, ferramentas, SDKs e dependências, sujeitos às respectivas licenças e condições de uso.
-> * O **código próprio do launcher não implementa obtenção de chaves de jogos, descriptografia de jogos ou quebra de DRM**. Essa descrição se refere ao Sen614; o port e os runtimes são projetos externos e devem ser considerados separadamente.
-> * O Sen614 atua estritamente como uma ferramenta técnica independente para preparar o ambiente e executar de maneira mais simples o port **VIctory-xmem**, exigindo que o usuário forneça localmente seus próprios arquivos **obtidos de forma 100% legal**.
-> * **Por enquanto, o VIctory-xmem (Xmem) é o único port integrado e suportado pelo aplicativo.**
+> * **Sen614 does not encourage, facilitate, tolerate, or have any connection with piracy**.
+> * The application **does not download, host, distribute, index, or include game files, ROMs, game ISOs, game cryptographic keys, or console firmware**. The installer's technical downloads consist of the port, its runtimes, tools, SDKs, and dependencies, subject to their respective licenses and terms of use.
+> * The **launcher's own code does not implement game key acquisition, game decryption, or DRM circumvention**. This description applies to Sen614; the port and runtimes are external projects and must be considered separately.
+> * Sen614 operates strictly as an independent technical tool to prepare the environment and simplify running the **VIctory-xmem** port, requiring users to supply their own local files **obtained entirely legally**.
+> * **For now, VIctory-xmem (Xmem) is the only port integrated into and supported by the application.**
 
 ---
 
-## Estado do suporte e ambiente de teste
+## Support status and test environment
 
-* **Port único no momento:** Embora a interface possua estrutura de perfis e seleção de port, atualmente **apenas o VIctory-xmem** está implementado.
-* **Ambiente testado:** O aplicativo **só foi testado no Fedora KDE 45 (x86-64)** com GPU AMD.
-* **Condição real do ambiente de teste:** A máquina usada nos testes já possuía **OBS Studio** e **ChatGPT** instalados antes da execução do launcher. Como pacotes e bibliotecas compartilhadas já podiam estar presentes nesse sistema, a quantidade exata de pacotes baixados pode variar em uma instalação limpa do Fedora.
-* **Restrições de sistema:** A inspeção inicial recusa outras distribuições Linux, arquiteturas diferentes de `x86_64` e sistemas sem GPU AMD detectada. Outras versões do Fedora geram aviso e não foram testadas.
-* **Limites de compatibilidade:** O funcionamento depende do hardware e do runtime; não há garantia de compatibilidade com todas as GPUs AMD ou com todos os recursos gráficos (como geração de quadros ML).
-
----
-
-## O que o Sen614 faz (e o que não faz)
-
-### O que faz
-
-* **Interface bilíngue:** Português e inglês.
-* **Inspeção do sistema:** Verifica Fedora x86-64, GPU AMD, instruções da CPU, memória RAM total e ferramentas necessárias.
-* **Validação técnica básica da pasta local:** Verifica se o diretório fornecido pelo usuário contém a estrutura mínima, o executável e o manifesto esperados pelo port antes de iniciar (não realiza verificação integral dos arquivos nem altera arquivos do jogo).
-* **Instalação do ambiente do port VIctory-xmem (Xmem):** Baixa o código-fonte público do port, compila e instala o executável `victory.exe`, instala pacotes Fedora ausentes (mediante autorização do usuário), baixa o runtime e dependências externas de terceiros (sujeitos às respectivas licenças) e prepara um ambiente privado em diretório próprio.
-* **Preparação de shaders e execução:** Executa os modos `shaders`, `warm` e `play` do `VIctory-xmem` com acompanhamento de atividade e opção de encerramento da sessão.
-* **Configurações e perfis:** Oferece presets (Mínimo, Médio e Alto), ajustes manuais validados, perfis locais e seleção de pasta de saves existente.
-* **Manutenção:** Permite atualizar o port, restaurar a versão anterior, recompilar apenas o executável e desinstalar o executável do port.
-* **Diagnóstico:** Mantém logs locais e exporta um arquivo TXT filtrado para compartilhamento.
-
-### O que NÃO faz
-
-* **Não baixa, não hospeda e não distribui arquivos de jogos, ROMs, ISOs de jogos, chaves criptográficas de jogos ou firmwares de consoles.**
-* **Não incentiva pirataria**, não fornece links, instruções ou suporte para obtenção não autorizada de jogos ou conteúdo de terceiros.
-* **Não implementa, em seu código próprio, obtenção de chaves de jogos, descriptografia de jogos ou quebra de DRM.** A afirmação descreve o launcher; não constitui uma auditoria de todos os componentes externos que ele executa.
-* **Não substitui o driver Mesa do sistema** (compila e usa um driver Vulkan privado apenas na sessão do port).
-* **Não instala o Windows completo** (cria apenas um prefixo Wine privado configurado para o port).
-* **Não desbloqueia discos criptografados** nem coleta senhas de volumes externos.
-* **Não executa outros ports** além do VIctory-xmem nesta versão.
+* **Currently a single port:** Although the interface includes profiles and port selection, **only VIctory-xmem** is currently implemented.
+* **Tested environment:** The application **has only been tested on Fedora KDE 45 (x86-64)** with an AMD GPU.
+* **Actual test environment conditions:** The test machine already had **OBS Studio** and **ChatGPT** installed before the launcher was run. Because shared packages and libraries may already have been present, the exact number of packages downloaded may differ on a clean Fedora installation.
+* **System restrictions:** The initial inspection rejects other Linux distributions, architectures other than `x86_64`, and systems without a detected AMD GPU. Other Fedora versions trigger a warning and have not been tested.
+* **Compatibility limits:** Operation depends on the hardware and runtime; compatibility with every AMD GPU or every graphics feature (such as ML frame generation) is not guaranteed.
 
 ---
 
-## Requisitos verificados pelo código
+## What Sen614 does (and does not do)
 
-| Item | Regra verificada |
+### What it does
+
+* **Bilingual interface:** Portuguese and English.
+* **System inspection:** Checks for Fedora x86-64, an AMD GPU, CPU instructions, total RAM, and required tools.
+* **Basic technical validation of the local folder:** Checks whether the user-provided directory contains the minimum structure, executable, and manifest expected by the port before starting (it does not fully verify or modify game files).
+* **VIctory-xmem (Xmem) environment installation:** Downloads the port's public source code, builds and installs the `victory.exe` executable, installs missing Fedora packages (with user authorization), downloads the runtime and external third-party dependencies (subject to their respective licenses), and prepares a private environment in its own directory.
+* **Shader preparation and execution:** Runs `VIctory-xmem`'s `shaders`, `warm`, and `play` modes with activity monitoring and an option to end the session.
+* **Settings and profiles:** Provides presets (Minimum, Medium, and High), validated manual settings, local profiles, and selection of an existing save folder.
+* **Maintenance:** Updates the port, restores the previous version, rebuilds only the executable, and uninstalls the port executable.
+* **Diagnostics:** Keeps local logs and exports a filtered TXT file for sharing.
+
+### What it does NOT do
+
+* **It does not download, host, or distribute game files, ROMs, game ISOs, game cryptographic keys, or console firmware.**
+* **It does not encourage piracy** or provide links, instructions, or support for obtaining games or third-party content without authorization.
+* **Its own code does not implement game key acquisition, game decryption, or DRM circumvention.** This statement describes the launcher; it is not an audit of every external component it runs.
+* **It does not replace the system Mesa driver** (it builds and uses a private Vulkan driver only during the port session).
+* **It does not install a full Windows system** (it creates only a private Wine prefix configured for the port).
+* **It does not unlock encrypted drives** or collect passwords for external volumes.
+* **It does not run other ports** besides VIctory-xmem in this version.
+
+---
+
+## Requirements checked by the code
+
+| Item | Checked requirement |
 | --- | --- |
-| **Sistema operacional** | Fedora Linux `x86_64` (testado apenas no **Fedora KDE 45**). |
-| **GPU** | Dispositivo de vídeo AMD detectado no barramento PCI (`0x1002`). |
-| **CPU** | Instruções `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt`, `cx16`. |
-| **Sessão e permissões** | Usuário comum com `systemd` do usuário ativo. Autenticação via **Polkit** (`pkexec`) apenas para instalar pacotes Fedora ausentes. |
-| **Memória RAM** | Emite aviso abaixo de `24.576 MiB` (não é bloqueio absoluto nem garantia de desempenho). |
-| **Rede** | Necessária para baixar pacotes, runtime, SDKs, código-fonte e crates que ainda não estejam em cache. |
-| **Armazenamento** | Espaço adicional aos arquivos do jogo para runtime, SDKs, toolchains, compilação e caches. |
-| **Arquivos do jogo** | **Fornecidos exclusivamente pelo usuário a partir de cópia obtida legalmente.** O launcher apenas valida a pasta local e não baixa nem distribui jogos. |
+| **Operating system** | Fedora Linux `x86_64` (tested only on **Fedora KDE 45**). |
+| **GPU** | AMD display device detected on the PCI bus (`0x1002`). |
+| **CPU** | Instructions: `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt`, `cx16`. |
+| **Session and permissions** | Regular user with an active user `systemd` instance. Authentication through **Polkit** (`pkexec`) only to install missing Fedora packages. |
+| **RAM** | Warns below `24,576 MiB` (neither a hard block nor a performance guarantee). |
+| **Network** | Required to download packages, runtime, SDKs, source code, and crates that are not already cached. |
+| **Storage** | Space beyond the game files for runtime, SDKs, toolchains, builds, and caches. |
+| **Game files** | **Supplied exclusively by the user from a legally obtained copy.** The launcher only validates the local folder and does not download or distribute games. |
 
 ---
 
-## Baixar e usar
+## Download and use
 
-Baixe o aplicativo Linux x86-64 **`Sen614-0.1.0-x86_64.AppImage`** na página de **[Releases do Sen614](https://github.com/SeNeTiCo/launcher-Sen614/releases)**. **Não é necessário baixar o código-fonte nem compilar o launcher.**
+Download the Linux x86-64 application **`Sen614-0.1.0-x86_64.AppImage`** from the **[Sen614 Releases page](https://github.com/SeNeTiCo/launcher-Sen614/releases)**. **You do not need to download the source code or build the launcher.**
 
-1. No Fedora 45 KDE, conceda permissão de execução nas propriedades do arquivo e abra-o com dois cliques como **usuário comum** (não use `sudo`). Se preferir, execute pelo terminal na pasta do arquivo:
+1. On Fedora 45 KDE, enable execution permission in the file properties and open it with a double-click as a **regular user** (do not use `sudo`). Alternatively, run these commands in a terminal in the file's directory:
    ```bash
    chmod +x ./Sen614-0.1.0-x86_64.AppImage
    ./Sen614-0.1.0-x86_64.AppImage
    ```
-2. Escolha o idioma e selecione a **sua pasta local contendo os arquivos da sua cópia legalmente obtida**.
-   * Se a pasta estiver em SSD externo ou volume com senha, monte e desbloqueie o disco no gerenciador de arquivos antes de selecionar.
-3. Inicie a instalação e autorize pelo Polkit a instalação dos pacotes Fedora ausentes.
-4. Aguarde o download dos componentes técnicos do ambiente, a compilação do port e a validação final.
-5. Escolha o preset/ajustes desejados, clique em **Preparar shaders** e depois em **Jogar**.
+2. Choose the language and select **your local folder containing the files from your legally obtained copy**.
+   * If the folder is on an external SSD or a password-protected volume, mount and unlock the drive in your file manager before selecting it.
+3. Start installation and authorize the installation of missing Fedora packages through Polkit.
+4. Wait for the technical environment components to download, the port to build, and final validation to complete.
+5. Choose your preferred preset/settings, click **Prepare shaders**, and then **Play**.
 
 ---
 
-## O que é baixado e instalado (transparência completa)
+## What is downloaded and installed (full transparency)
 
-O Sen614 prepara um ambiente privado (em `~/.local/share/victory-xmem-launcher` ou `$XDG_DATA_HOME/victory-xmem-launcher`) para compilar e executar o **VIctory-xmem**. **Nenhum arquivo de jogo ou conteúdo protegido por direitos autorais de jogos é baixado em nenhuma etapa.**
+Sen614 prepares a private environment (at `~/.local/share/victory-xmem-launcher` or `$XDG_DATA_HOME/victory-xmem-launcher`) to build and run **VIctory-xmem**. **No game files or copyrighted game content are downloaded at any stage.**
 
-### 1. Pacotes do sistema (Fedora / DNF5)
+### 1. System packages (Fedora / DNF5)
 
-* O instalador possui uma **lista aprovada de 226 nomes de pacotes Fedora** (214 do perfil base + 12 complementos).
-* Ele verifica quais já estão instalados e solicita ao `dnf5` (com `install_weak_deps=True`) a instalação **apenas dos ausentes** e suas dependências.
-* A quantidade real baixada varia conforme os pacotes já presentes no computador (no ambiente de teste Fedora KDE 45 com OBS e ChatGPT instalados, a transação registrou **207 RPMs** instalados, com cerca de **867 MiB de download** e **3 GiB adicionais de espaço ocupado nessa etapa**). Esses valores se referem somente aos RPMs dessa transação; não incluem os downloads e o armazenamento de GE-Proton, toolchains, SDKs e demais componentes externos.
+* The installer has an **approved list of 226 Fedora package names** (214 in the base profile + 12 additions).
+* It checks which packages are already installed and asks `dnf5` (with `install_weak_deps=True`) to install **only the missing ones** and their dependencies.
+* The actual download count varies with the packages already on the computer (in the Fedora KDE 45 test environment with OBS and ChatGPT installed, the transaction recorded **207 RPMs** installed, with approximately **867 MiB downloaded** and **3 GiB of additional disk space used at this stage**). These figures cover only the RPMs in that transaction; they exclude downloads and storage for GE-Proton, toolchains, SDKs, and other external components.
 
-### 2. Componentes externos baixados pelo instalador inicial
+### 2. External components downloaded by the initial installer
 
-As versões abaixo correspondem ao instalador inicial (commit `b581f7e0a8086158953a64068ba29305d5450d68` do VIctory-xmem). Atualizações futuras do port podem alterar scripts e dependências.
+The versions below correspond to the initial installer (VIctory-xmem commit `b581f7e0a8086158953a64068ba29305d5450d68`). Future port updates may change scripts and dependencies.
 
-| Componente | Versão / Referência inicial | Finalidade |
+| Component | Initial version / reference | Purpose |
 | --- | --- | --- |
-| **VIctory-xmem** | Commit `b581f7e0a8086158953a64068ba29305d5450d68` | Código-fonte e scripts do port. |
-| **GE-Proton** | `GE-Proton11-16-x86_64` | Runtime Wine privado usado para executar o port. |
-| **Rust / Rustup** | Toolchains `1.98.1` e `1.100.1` + target `x86_64-pc-windows-msvc` | Compilação do port em ambiente dedicado (`toolchains/`). |
-| **Crates Rust do port** | Conforme `Cargo.lock` do VIctory-xmem | Bibliotecas Rust necessárias para compilar `victory.exe`. |
-| **xwin** | `0.10.0` (removido após uso) | Utilitário temporário para obter headers e libs MSVC/Windows SDK. |
-| **MSVC e Windows SDK** | Resolvidos pelo `xwin` (sem versão fixa no comando) | Cross-compilation do port em `deps/msvc`. |
-| **Mesa RADV** | `mesa-26.3.1` + patches do port | Compilado como driver Vulkan AMD privado (`deps/mesa-inst`). |
-| **vkd3d-proton** | Commit `71cae091b06571e51446cf2a937f0b04c237c04d` + patches e submódulos | Tradução D3D12 para Vulkan (`d3d12.dll`, `d3d12core.dll`). |
-| **DXC** | `v1.9.2609` (`dxc_2026_09_29.zip`) | Extração de `dxcompiler.dll` e `dxil.dll`. |
-| **DXVK** | `3.1.1` | Extração apenas de `dxgi.dll` (x64). |
-| **D3DCompiler 47** | Objeto fixado do projeto `fxc2` | Compilação de shaders (`d3dcompiler_47.dll`). |
-| **FidelityFX SDK** | `v2.4.0` | DLLs de upscaling e geração de quadros (`deps/fsr4`). |
-| **AMD FFX Driver** | `amdxcffx64_v4.1.1_398EA93C15D554EFB7ECE1F4CD057554.xz` | Componente AMD (`amdxcffx64.dll`) para FidelityFX. |
-| **Ambiente Python local** | `meson`, `mako`, `pyyaml`, `packaging` (+ transitivas como `MarkupSafe`) | Ambiente virtual (`deps/venv`) para configurar e gerar builds. |
+| **VIctory-xmem** | Commit `b581f7e0a8086158953a64068ba29305d5450d68` | Port source code and scripts. |
+| **GE-Proton** | `GE-Proton11-16-x86_64` | Private Wine runtime used to run the port. |
+| **Rust / Rustup** | Toolchains `1.98.1` and `1.100.1` + target `x86_64-pc-windows-msvc` | Builds the port in a dedicated environment (`toolchains/`). |
+| **Port Rust crates** | As specified in VIctory-xmem's `Cargo.lock` | Rust libraries required to build `victory.exe`. |
+| **xwin** | `0.10.0` (removed after use) | Temporary utility for obtaining MSVC/Windows SDK headers and libraries. |
+| **MSVC and Windows SDK** | Resolved by `xwin` (no version pinned in the command) | Port cross-compilation in `deps/msvc`. |
+| **Mesa RADV** | `mesa-26.3.1` + port patches | Built as a private AMD Vulkan driver (`deps/mesa-inst`). |
+| **vkd3d-proton** | Commit `71cae091b06571e51446cf2a937f0b04c237c04d` + patches and submodules | D3D12-to-Vulkan translation (`d3d12.dll`, `d3d12core.dll`). |
+| **DXC** | `v1.9.2609` (`dxc_2026_09_29.zip`) | Extracts `dxcompiler.dll` and `dxil.dll`. |
+| **DXVK** | `3.1.1` | Extracts only `dxgi.dll` (x64). |
+| **D3DCompiler 47** | Pinned object from the `fxc2` project | Shader compilation (`d3dcompiler_47.dll`). |
+| **FidelityFX SDK** | `v2.4.0` | Upscaling and frame generation DLLs (`deps/fsr4`). |
+| **AMD FFX Driver** | `amdxcffx64_v4.1.1_398EA93C15D554EFB7ECE1F4CD057554.xz` | AMD component (`amdxcffx64.dll`) for FidelityFX. |
+| **Local Python environment** | `meson`, `mako`, `pyyaml`, `packaging` (+ transitive dependencies such as `MarkupSafe`) | Virtual environment (`deps/venv`) for configuring and generating builds. |
 
-* **Verificação de integridade:** O GE-Proton possui verificação SHA-512 no launcher; `xwin`, DXC, DXVK, D3DCompiler 47, FidelityFX e AMD FFX possuem verificação SHA-256 nos scripts do setup inicial. Os pacotes Python e os SDKs obtidos pelo `xwin` não têm versão congelada no comando inicial.
-* **Compilação e prefixo:** O setup compila Mesa, vkd3d-proton e `victory.exe`, cria o prefixo Wine privado e o configura como Windows 11 (`winecfg -v win11`).
+* **Integrity verification:** The launcher verifies GE-Proton with SHA-512; the initial setup scripts verify `xwin`, DXC, DXVK, D3DCompiler 47, FidelityFX, and AMD FFX with SHA-256. Python packages and SDKs obtained through `xwin` do not have versions pinned in the initial command.
+* **Build and prefix:** Setup builds Mesa, vkd3d-proton, and `victory.exe`, creates the private Wine prefix, and configures it as Windows 11 (`winecfg -v win11`).
 
-### 3. Contagens observadas e limites da medição
+### 3. Observed counts and measurement limits
 
-Para evitar números imprecisos, a tabela abaixo resume o que foi efetivamente observado nos levantamentos técnicos:
+To avoid imprecise figures, the table below summarizes what was actually observed during the technical assessments:
 
-| Medida | Valor observado | Significado real |
+| Measurement | Observed value | Actual meaning |
 | --- | ---: | --- |
-| Lista aprovada de pacotes Fedora no código | 226 | Nomes verificados pelo instalador; **não** é total fixo de downloads. |
-| Transação RPM registrada na máquina de teste | 207 | Pacotes instalados pelo DNF no Fedora KDE 45 (com OBS e ChatGPT já instalados). |
-| Reconstrução histórica sem 7 pacotes prévios | 214 | Estimativa histórica para o mesmo estado de repositórios; **não** é ensaio limpo. |
-| Inventário RPM ampliado no ambiente local | 829 | Inclui bibliotecas já presentes no sistema e cadeias opcionais; **não** significa 829 downloads. |
-| Crates do port baixadas no log observado | 82 | Downloads únicos registrados no `installation.log` (de 100 entradas no lockfile do port). |
-| Componentes `rustup` baixados | 13 | Registrados na preparação das duas toolchains Rust. |
+| Approved Fedora package list in the code | 226 | Names checked by the installer; **not** a fixed download total. |
+| RPM transaction recorded on the test machine | 207 | Packages installed by DNF on Fedora KDE 45 (with OBS and ChatGPT already installed). |
+| Historical reconstruction without 7 pre-existing packages | 214 | Historical estimate for the same repository state; **not** a clean-install test. |
+| Expanded RPM inventory in the local environment | 829 | Includes libraries already on the system and optional dependency chains; **does not** mean 829 downloads. |
+| Port crates downloaded in the observed log | 82 | Unique downloads recorded in `installation.log` (out of 100 entries in the port's lockfile). |
+| Downloaded `rustup` components | 13 | Recorded during preparation of the two Rust toolchains. |
 
-> **Nota de transparência:** O total exato de todos os artefatos baixados em uma instalação 100% limpa do Fedora KDE 45 ainda não foi medido em ambiente isolado (VM/container).
-
----
-
-## Recursos opcionais e integrações
-
-A música, o overlay e a integração de clipboard usam ferramentas opcionais que não são solicitadas explicitamente pela lista de pacotes do instalador. Já as ferramentas de diálogos e abertura de links fazem parte dessa lista e são instaladas quando ausentes:
-
-* **Música do menu:** Já incluída no aplicativo; reproduzida via `/usr/bin/ffplay` quando disponível. O instalador não solicita explicitamente o pacote que fornece `ffplay`.
-* **Overlay de FPS:** Detecta **MangoHud** previamente instalado (o launcher não instala nem altera configurações do MangoHud).
-* **Clipboard (Wayland):** Usa `/usr/bin/wl-copy` na exportação de diagnósticos. O instalador não solicita explicitamente o pacote `wl-clipboard`.
-* **Diálogos e links:** Usa `kdialog` e `xdg-open`. Os pacotes `kdialog` e `xdg-utils` estão na lista aprovada e são instalados quando ausentes.
+> **Transparency note:** The exact total of all artifacts downloaded on a completely clean Fedora KDE 45 installation has not yet been measured in an isolated environment (VM/container).
 
 ---
 
-## Configurações, atualização e desinstalação
+## Optional features and integrations
 
-* **Configuração inicial:** Preset **Mínimo**, perfil `series-x`, saída `1920x1080` e geração de quadros ML (ajustável pelo usuário). O perfil `series-s` desativa geração de quadros e FSR 4, limitando a saída até `1920x1080`.
-* **Verificar e atualizar:** Executa o `update.sh` do port (`origin/main`, build `release` de `victory`) preservando o estado anterior.
-* **Restaurar anterior:** Reverte o código/executável do port para o estado salvo anteriormente.
-* **Reinstalar:** Recompila apenas o `victory.exe` usando Cargo offline e dependências já presentes, mantendo backup em caso de falha.
-* **Desinstalar:** Remove **somente o executável do port**. Pacotes Fedora, dependências, prefixo, saves, caches e configurações são preservados (não executa `dnf remove`).
+Music, the overlay, and clipboard integration use optional tools that the installer's package list does not explicitly request. Dialog and link-opening tools are on that list and are installed when missing:
 
----
-
-## Armazenamento, logs e privacidade
-
-Os dados gerenciados ficam em `~/.local/share/victory-xmem-launcher` (ou `$XDG_DATA_HOME/victory-xmem-launcher`), organizados em `config.toml`, `profiles.toml`, `installation.toml`, `runtimes/`, `toolchains/`, `versions/`, `data/`, `logs/` e `downloads/`.
-
-* **Logs:** A saída completa das sessões é salva localmente e arquivada em `.xz`.
-* **Exportar diagnóstico:** Gera um arquivo `.txt` separado, filtrando caminhos pessoais e dados sensíveis identificados. Como `config.toml` e os logs brutos contêm caminhos locais, use sempre a função de exportação e revise o arquivo antes de compartilhar.
+* **Menu music:** Already included in the application; played through `/usr/bin/ffplay` when available. The installer does not explicitly request the package that provides `ffplay`.
+* **FPS overlay:** Detects an existing **MangoHud** installation (the launcher does not install MangoHud or change its settings).
+* **Clipboard (Wayland):** Uses `/usr/bin/wl-copy` when exporting diagnostics. The installer does not explicitly request the `wl-clipboard` package.
+* **Dialogs and links:** Uses `kdialog` and `xdg-open`. The `kdialog` and `xdg-utils` packages are on the approved list and are installed when missing.
 
 ---
 
-## Compilar o launcher a partir do código-fonte
+## Settings, updates, and uninstallation
 
-O launcher usa Rust edição 2024 (`rust-toolchain.toml` define `1.100.1`). Na pasta com `Cargo.toml`:
+* **Initial configuration:** **Minimum** preset, `series-x` profile, `1920x1080` output, and ML frame generation (adjustable by the user). The `series-s` profile disables frame generation and FSR 4, limiting output to `1920x1080`.
+* **Check and update:** Runs the port's `update.sh` (`origin/main`, `release` build of `victory`) while preserving the previous state.
+* **Restore previous version:** Reverts the port's code/executable to the previously saved state.
+* **Reinstall:** Rebuilds only `victory.exe` using offline Cargo and existing dependencies, keeping a backup in case of failure.
+* **Uninstall:** Removes **only the port executable**. Fedora packages, dependencies, the prefix, saves, caches, and settings are preserved (it does not run `dnf remove`).
+
+---
+
+## Storage, logs, and privacy
+
+Managed data is stored in `~/.local/share/victory-xmem-launcher` (or `$XDG_DATA_HOME/victory-xmem-launcher`), organized into `config.toml`, `profiles.toml`, `installation.toml`, `runtimes/`, `toolchains/`, `versions/`, `data/`, `logs/`, and `downloads/`.
+
+* **Logs:** Full session output is saved locally and archived in `.xz` format.
+* **Export diagnostics:** Creates a separate `.txt` file, filtering personal paths and identified sensitive data. Because `config.toml` and raw logs contain local paths, always use the export feature and review the file before sharing it.
+
+---
+
+## Build the launcher from source
+
+The launcher uses Rust edition 2024 (`rust-toolchain.toml` specifies `1.100.1`). In the directory containing `Cargo.toml`:
 
 ```bash
 cargo build --release --locked
 ```
 
-*Nota: Executar o binário já compilado não baixa as 257 crates do grafo Linux usadas para compilar o próprio launcher.*
+*Note: Running the prebuilt binary does not download the 257 crates in the Linux dependency graph used to build the launcher itself.*
 
 ---
 
-## Conformidade legal, direitos autorais e responsabilidade do usuário
+## Legal compliance, copyright, and user responsibility
 
-O Sen614 foi projetado para operar em conformidade com as leis de direitos autorais e propriedade intelectual:
+Sen614 was designed to operate in compliance with copyright and intellectual property laws:
 
-1. **Natureza estritamente técnica e materiais de terceiros:** O Sen614 é uma interface gráfica e orquestradora de ambiente de compilação e execução no Linux. O pacote do launcher não inclui os arquivos do jogo necessários à execução. Ele utiliza bibliotecas, fontes, música, presets e recursos visuais de terceiros, que mantêm suas respectivas licenças e avisos. Consulte `THIRD_PARTY_LICENSES.txt`. A autorização de redistribuição das imagens em `assets/images` ainda não está documentada nos avisos do projeto.
-2. **Proibição de pirataria e política de moderação:** Este projeto **não incentiva, não apoia e não facilita a pirataria**. Solicitações, links, instruções ou discussões sobre como obter, baixar ou extrair arquivos de jogos de forma não autorizada não são permitidos em *Issues*, *Pull Requests* ou canais ligados ao projeto. A moderação cabe aos mantenedores, que analisarão os conteúdos e poderão removê-los, encerrar discussões e bloquear participantes que violem essa política. Essa é uma regra de participação nos canais do projeto, não um mecanismo automático do aplicativo.
-3. **Escopo do launcher quanto a DRM:** O código próprio do Sen614 não implementa funções de obtenção de chaves de jogos, descriptografia de jogos ou quebra de DRM. O launcher prepara e inicia programas externos; esta declaração descreve suas próprias funções e não certifica o comportamento de todas as versões do port ou dos runtimes externos.
-4. **Responsabilidade exclusiva do usuário:** O usuário é o único e exclusivo responsável por garantir que possui o direito legal de uso sobre os arquivos locais que escolher apontar no aplicativo, bem como por cumprir a legislação aplicável em sua jurisdição e os termos de licença de terceiros.
-5. **Independência e ausência de afiliação:** O Sen614 é um projeto independente, sem vínculo, patrocínio ou endosso de fabricantes de hardware, desenvolvedoras/publicadoras de jogos ou dos mantenedores dos projetos externos listados abaixo. Todas as marcas registradas mencionadas pertencem aos seus respectivos proprietários.
+1. **Strictly technical nature and third-party materials:** Sen614 is a graphical interface that orchestrates a build and execution environment on Linux. The launcher package does not include the game files required to run the game. It uses third-party libraries, fonts, music, presets, and visual assets, which retain their respective licenses and notices. See `THIRD_PARTY_LICENSES.txt`. Authorization to redistribute the images in `assets/images` is not yet documented in the project's notices.
+2. **Piracy prohibition and moderation policy:** This project **does not encourage, support, or facilitate piracy**. Requests, links, instructions, or discussions about obtaining, downloading, or extracting game files without authorization are not allowed in *Issues*, *Pull Requests*, or project-related channels. Maintainers are responsible for moderation: they review content and may remove it, close discussions, and block participants who violate this policy. This is a participation rule for project channels, not an automatic mechanism in the application.
+3. **Launcher's scope regarding DRM:** Sen614's own code does not implement game key acquisition, game decryption, or DRM circumvention. The launcher prepares and starts external programs; this statement describes its own functions and does not certify the behavior of every version of the port or external runtimes.
+4. **Sole user responsibility:** Users are solely responsible for ensuring that they have the legal right to use the local files they select in the application, and for complying with applicable laws in their jurisdiction and third-party license terms.
+5. **Independence and lack of affiliation:** Sen614 is an independent project, with no affiliation, sponsorship, or endorsement from hardware manufacturers, game developers/publishers, or maintainers of the external projects listed below. All trademarks mentioned belong to their respective owners.
 
-Para os termos completos de uso e isenção de responsabilidade, consulte `TERMS_OF_USE.md` e `DISCLAIMER.md`.
+For the full terms of use and disclaimer, see `TERMS_OF_USE.md` and `DISCLAIMER.md`.
 
 ---
 
-## Licença e créditos
+## License and credits
 
-* **Licença do Sen614:** **Apache License 2.0 (`Apache-2.0`)**. Consulte `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.txt`, `TERMS_OF_USE.md` e `DISCLAIMER.md`.
-* **Música incluída:** *Synth Wave by Alex*, por Alex McCulloch (Pro Sensory) — Licença **CC0 1.0 Universal (`CC0-1.0`)** ([OpenGameArt](https://opengameart.org/content/synth-wave-by-alex)).
-* **Bibliotecas do launcher:** Iced (interface gráfica), Serde, TOML, thiserror, quick-xml, regex e rustix. As licenças e os avisos correspondentes estão em `THIRD_PARTY_LICENSES.txt`.
-* **Fonte:** Fira Sans — SIL Open Font License 1.1; veja os avisos em `THIRD_PARTY_LICENSES.txt`.
-* **Presets e descrições de opções:** O catálogo em `config/xmem` utiliza presets e descrições provenientes do VIctory-xmem, commit `b581f7e0a8086158953a64068ba29305d5450d68`, sob `GPL-3.0-or-later`. Esse crédito se refere aos dados de configuração e às descrições usados no launcher; o programa VIctory-xmem é executado externamente. Consulte `config/xmem/README.md` e `THIRD_PARTY_LICENSES.txt`.
-* **Projetos externos utilizados pelo ambiente do port:** [VIctory-xmem](https://github.com/lobomfz/VIctory-xmem), [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [xwin](https://github.com/Jake-Shadle/xwin), [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler), [DXVK](https://github.com/doitsujin/dxvk) e [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Cada projeto mantém sua própria licença.
+* **Sen614 license:** **Apache License 2.0 (`Apache-2.0`)**. See `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.txt`, `TERMS_OF_USE.md`, and `DISCLAIMER.md`.
+* **Included music:** *Synth Wave by Alex*, by Alex McCulloch (Pro Sensory) — **CC0 1.0 Universal (`CC0-1.0`)** license ([OpenGameArt](https://opengameart.org/content/synth-wave-by-alex)).
+* **Launcher libraries:** Iced (graphical interface), Serde, TOML, thiserror, quick-xml, regex, and rustix. Their licenses and notices are in `THIRD_PARTY_LICENSES.txt`.
+* **Font:** Fira Sans — SIL Open Font License 1.1; see the notices in `THIRD_PARTY_LICENSES.txt`.
+* **Presets and option descriptions:** The catalog in `config/xmem` uses presets and descriptions from VIctory-xmem, commit `b581f7e0a8086158953a64068ba29305d5450d68`, under `GPL-3.0-or-later`. This credit refers to configuration data and descriptions used in the launcher; the VIctory-xmem program runs externally. See `config/xmem/README.md` and `THIRD_PARTY_LICENSES.txt`.
+* **External projects used by the port environment:** [VIctory-xmem](https://github.com/lobomfz/VIctory-xmem), [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [xwin](https://github.com/Jake-Shadle/xwin), [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler), [DXVK](https://github.com/doitsujin/dxvk), and [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Each project maintains its own license.
