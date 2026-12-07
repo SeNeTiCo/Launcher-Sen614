@@ -20,6 +20,12 @@ See how Sen614 works in this demonstration video:
 > * Sen614 operates strictly as an independent technical tool to prepare the environment and simplify running the **VIctory-xmem** port, requiring users to supply their own local files **obtained entirely legally**.
 > * **For now, VIctory-xmem (Xmem) is the only port integrated into and supported by the application.**
 
+## Support the project
+
+Is Sen614 useful to you? You can leave a coffee on Ko-fi as a thank-you for the work behind the app. Donations are entirely optional.
+
+**[☕ Support Sen614 on Ko-fi](https://ko-fi.com/senetico)**
+
 ---
 
 ## Support status and test environment
