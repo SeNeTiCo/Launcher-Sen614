@@ -1,0 +1,62 @@
+Sen614
+Copyright © 2026 — Sen614
+
+O código original do Sen614 é disponibilizado sob a Apache License 2.0.
+O texto integral acompanha o aplicativo no arquivo LICENSE.
+Arquivos e componentes de terceiros preservam seus avisos e suas licenças.
+Este NOTICE contém créditos informativos e não acrescenta restrições à licença.
+
+Música
+Synth Wave by Alex
+Artista — Alex McCulloch (Pro Sensory)
+Licença — CC0 1.0 Universal (CC0-1.0)
+Fonte — https://opengameart.org/content/synth-wave-by-alex
+Licença — https://creativecommons.org/publicdomain/zero/1.0/
+Arquivo original — 80s_song_mastered.mp3
+O áudio foi convertido para Opus/WebM para inclusão no aplicativo.
+
+VIctory-xmem
+https://github.com/lobomfz/VIctory-xmem
+Commit de origem — b581f7e0a8086158953a64068ba29305d5450d68
+O crédito abrange os presets e os textos do catálogo de opções em config/xmem,
+derivados do upstream e
+preservados sob GPL-3.0-or-later. O texto da GPLv3 está em THIRD_PARTY_LICENSES.txt.
+A declaração Apache-2.0 do Sen614 abrange seu código original e não substitui
+a GPL desses arquivos. A distribuição de uma combinação abrangida pela GPL
+deve cumprir também as condições dessa licença.
+
+Dependências, fontes, imagens e projetos externos
+Consulte THIRD_PARTY_LICENSES.txt para créditos, textos e fontes.
+Marcas e materiais de terceiros permanecem sujeitos aos direitos de seus titulares.
+
+<!-- ENGLISH -->
+Sen614
+Copyright © 2026 — Sen614
+
+Original Sen614 code is available under the Apache License 2.0.
+The complete license accompanies the application in LICENSE.
+Third-party files and components retain their notices and licenses.
+This NOTICE provides attribution and adds no restrictions to the license.
+
+Music
+Synth Wave by Alex
+Artist — Alex McCulloch (Pro Sensory)
+License — CC0 1.0 Universal (CC0-1.0)
+Source — https://opengameart.org/content/synth-wave-by-alex
+License — https://creativecommons.org/publicdomain/zero/1.0/
+Original file — 80s_song_mastered.mp3
+The audio was converted to Opus/WebM for inclusion in the application.
+
+VIctory-xmem
+https://github.com/lobomfz/VIctory-xmem
+Source commit — b581f7e0a8086158953a64068ba29305d5450d68
+This credit covers presets and option catalog text in config/xmem,
+derived from upstream and
+retained under GPL-3.0-or-later. The GPLv3 text is in THIRD_PARTY_LICENSES.txt.
+The Sen614 Apache-2.0 declaration covers its original code and does not replace
+the GPL on those files. Distribution of a GPL-covered combination must also
+comply with the conditions of that license.
+
+Dependencies, fonts, images and external projects
+See THIRD_PARTY_LICENSES.txt for credits, texts and sources.
+Third-party trademarks and materials remain subject to their holders' rights.

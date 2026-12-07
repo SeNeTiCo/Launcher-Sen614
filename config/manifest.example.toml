@@ -1,0 +1,16 @@
+# Modelo documental: não é uma atualização publicada nem contém assinatura.
+# Substitua os horários Unix UTC antes de assinar; estes horários estão expirados.
+schema_version = 1
+revision = 1
+issued_at = 0
+expires_at = 86400
+upstream = "https://github.com/lobomfz/VIctory-xmem"
+
+# Exemplo com o commit inicial já aprovado. Não autoriza outro commit.
+[[releases]]
+commit = "b581f7e0a8086158953a64068ba29305d5450d68"
+sequence = 1
+profile = "fedora45-v1"
+setup_sha256 = "a5514ec5627cc8b3999bfb8dd07a85aa2fc5ad830892643d2e5ca97bbc1fccbe"
+run_sha256 = "3f53ac0a96a2040100fc14661ea43dd787dd5f17f2e26f240e120f302c31bed5"
+required_packages = ["git", "curl", "openssl"]

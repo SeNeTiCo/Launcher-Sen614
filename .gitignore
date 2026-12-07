@@ -1,0 +1,37 @@
+/target/
+/local/
+/config.local.toml
+*.log
+
+# Build and distribution outputs
+/target-compat/
+/dist/
+/releases/
+
+# Local runtime, user data and diagnostics
+/logs/
+/data/
+/runtimes/
+/toolchains/
+/versions/
+/downloads/
+/config.toml
+/installation.toml
+/version-state.toml
+/profiles.toml
+/profiles.lock
+/install.lock
+/.launcher-managed
+/.update-*/
+/log-completo*.txt
+*.log.xz
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Internal development notes, kept locally
+/docs/PROJECT-MEMORY.md
