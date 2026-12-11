@@ -91,7 +91,11 @@ fn shell_quoting_and_arguments_preserve_untrusted_text() {
         .map(|x| x.to_string_lossy().to_string())
         .collect();
     assert_eq!(args[1], "play");
-    assert!(args.contains(&"VICTORY_FIDELITYFX_FRAMEGEN=4".to_string()));
+    assert!(
+        !args
+            .iter()
+            .any(|arg| arg.starts_with("VICTORY_FIDELITYFX_FRAMEGEN="))
+    );
     assert!(args.contains(&"VICTORY_DATA_DIR=Z:\\tmp\\managed root\\data".to_string()));
     assert!(args.contains(&"VICTORY_GAME_DIR=Z:\\media\\Jogos ' com espaços".to_string()));
 }

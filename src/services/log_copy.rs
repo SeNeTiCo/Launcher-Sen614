@@ -217,11 +217,20 @@ fn resolve_game_log_source(root: &Path, stem: &str) -> Option<LogSource> {
         return Some(LogSource::Raw(active));
     }
     let prefix = format!("{stem}-");
-    if let Some(staged) = newest_matching(&logs, &prefix, ".full.log") {
-        return Some(LogSource::Raw(staged));
-    }
-    if let Some(archived) = newest_matching(&logs, &prefix, ".full.log.xz") {
-        return Some(LogSource::Xz(archived));
+    let staged = newest_matching(&logs, &prefix, ".full.log");
+    let archived = newest_matching(&logs, &prefix, ".full.log.xz");
+    match (staged, archived) {
+        (Some(raw), Some(xz)) => {
+            let archived_session = xz.with_extension("");
+            return Some(if raw >= archived_session {
+                LogSource::Raw(raw)
+            } else {
+                LogSource::Xz(xz)
+            });
+        }
+        (Some(raw), None) => return Some(LogSource::Raw(raw)),
+        (None, Some(xz)) => return Some(LogSource::Xz(xz)),
+        (None, None) => {}
     }
     let legacy = logs.join(format!("{stem}.log"));
     if legacy.is_file() {
@@ -236,24 +245,18 @@ pub fn game_log(root: &Path) -> Result<String> {
 
 pub fn game_log_for_stem(root: &Path, stem: &str) -> Result<String> {
     let logs = root.join("logs");
-    let active = logs.join(format!("{stem}.full.log"));
-    if active.is_file() {
-        match snapshot(&active) {
+    match resolve_game_log_source(root, stem) {
+        Some(LogSource::Raw(path)) => match snapshot(&path) {
             Ok(text) => return Ok(text),
-            Err(LauncherError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-    }
-    let prefix = format!("{stem}-");
-    if let Some(staged) = newest_matching(&logs, &prefix, ".full.log") {
-        match snapshot(&staged) {
-            Ok(text) => return Ok(text),
-            Err(LauncherError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-    }
-    if let Some(archived) = newest_matching(&logs, &prefix, ".full.log.xz") {
-        return decompress_xz(&archived);
+            Err(LauncherError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+                if let Some(LogSource::Xz(archive)) = resolve_game_log_source(root, stem) {
+                    return decompress_xz(&archive);
+                }
+            }
+            Err(error) => return Err(error),
+        },
+        Some(LogSource::Xz(path)) => return decompress_xz(&path),
+        _ => {}
     }
     // Older launcher sessions did not preserve a full spool. Copy retained output honestly.
     let path = logs.join(format!("{stem}.log"));
@@ -386,6 +389,15 @@ fn copy_snapshot(path: &Path, cleaner: &mut LogCleaner<'_>) -> Result<()> {
 
 /// Export port diagnostics with ANSI removal and bounded privacy filtering.
 pub fn write_clean_txt_for_stem(root: &Path, stem: &str, destination: &Path) -> Result<u64> {
+    match export_clean_txt(root, stem, destination) {
+        Err(LauncherError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+            export_clean_txt(root, stem, destination)
+        }
+        result => result,
+    }
+}
+
+fn export_clean_txt(root: &Path, stem: &str, destination: &Path) -> Result<u64> {
     let source = resolve_game_log_source(root, stem).ok_or_else(|| {
         LauncherError::Validation("Nenhum log de jogo encontrado para copiar".into())
     })?;
@@ -559,14 +571,6 @@ pub fn cleanup_temp_copy() {
 /// and copy it as a file URI to the Wayland clipboard.
 pub fn copy_game_log_file(root: &Path) -> Result<CopiedFile> {
     let stem = game_log_stem(root);
-    let logs = root.join("logs");
-    let active = logs.join(format!("{stem}.full.log"));
-    let prefix = format!("{stem}-");
-    if !active.is_file() && newest_matching(&logs, &prefix, ".full.log").is_some() {
-        return Err(LauncherError::Validation(
-            "Compactação do log em andamento. Tente novamente em instantes.".into(),
-        ));
-    }
     let mut active_copy = TEMP_COPY_DIRECTORY.lock().map_err(|_| {
         LauncherError::Validation("Falha ao acessar o arquivo temporário do log".into())
     })?;
@@ -585,6 +589,42 @@ pub fn copy_game_log_file(root: &Path) -> Result<CopiedFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_copy_works_while_archive_is_pending() {
+        let temp = crate::test_support::temporary();
+        let logs = temp.0.join("logs");
+        fs::create_dir(&logs).unwrap();
+        fs::write(
+            logs.join("play-000000000001-1-000.full.log"),
+            "INFO fps=42\n",
+        )
+        .unwrap();
+        fs::write(logs.join("play-000000000001-1-000.full.log.xz.tmp"), "").unwrap();
+        let (directory, bytes) = prepare_log_copy(&temp.0, "play").unwrap();
+        assert_eq!(bytes, 12);
+        assert_eq!(
+            fs::read_to_string(directory.0.join("log-completo.txt")).unwrap(),
+            "INFO fps=42\n"
+        );
+    }
+
+    #[test]
+    fn newer_archive_wins_over_an_abandoned_raw_log() {
+        let temp = crate::test_support::temporary();
+        let logs = temp.0.join("logs");
+        fs::create_dir(&logs).unwrap();
+        fs::write(logs.join("play-000000000001-1-000.full.log"), "old\n").unwrap();
+        let recent = logs.join("play-000000000002-1-000.full.log");
+        fs::write(&recent, "INFO fps=60\n").unwrap();
+        compress_and_prune(&recent, "play", 10).unwrap();
+        assert_eq!(game_log_for_stem(&temp.0, "play").unwrap(), "INFO fps=60\n");
+        let (directory, _) = prepare_log_copy(&temp.0, "play").unwrap();
+        assert_eq!(
+            fs::read_to_string(directory.0.join("log-completo.txt")).unwrap(),
+            "INFO fps=60\n"
+        );
+    }
 
     #[test]
     fn compress_verify_read_export_and_prune_work_end_to_end() {

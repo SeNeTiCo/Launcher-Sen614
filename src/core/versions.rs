@@ -34,7 +34,7 @@ impl InstalledVersion {
     fn validate(&self) -> Result<()> {
         require(hex(&self.commit, 40), "Commit de versão local inválido")?;
         match &self.manifest_digest {
-            None => require(*self == Self::initial(), "Versão sem aprovação assinada"),
+            None => require(self.sequence == 0, "Sequência inválida para versão local"),
             Some(digest) => require(
                 hex(digest, 64) && self.sequence > 0,
                 "Referência de aprovação inválida",
@@ -267,7 +267,7 @@ pub(crate) fn validate_revision(path: &Path, commit: &str) -> Result<()> {
 }
 pub(crate) fn validate(root: &Path, version: &InstalledVersion) -> Result<PathBuf> {
     version.validate()?;
-    if version.manifest_digest.is_none() {
+    if *version == InstalledVersion::initial() {
         let record: InstallationRecord = toml::from_str(&signatures::read_text(
             &root.join("installation.toml"),
             65536,
@@ -278,7 +278,11 @@ pub(crate) fn validate(root: &Path, version: &InstalledVersion) -> Result<PathBu
         )?;
     }
     let path = checkout(root, version);
-    let commit = super::port_updates::commit(&path, &version.commit)?;
+    let commit = if *version == InstalledVersion::initial() {
+        super::port_updates::commit(&path, &version.commit)?
+    } else {
+        version.commit.clone()
+    };
     if commit != version.commit {
         validate_code(&path, &commit)?;
         validate_artifacts(&path)?;
@@ -295,6 +299,8 @@ pub(crate) fn validate(root: &Path, version: &InstalledVersion) -> Result<PathBu
                 LauncherError::Validation("Versão não consta na aprovação assinada".into())
             })?;
         validate_scripts(&path, release)?;
+    }
+    if *version != InstalledVersion::initial() {
         let record: Preparation = toml::from_str(&signatures::read_text(
             &path.join(".launcher-preparation.toml"),
             65536,
@@ -360,6 +366,27 @@ mod tests {
         );
         assert!(!root.join("updates").exists()); // state transaction requires no network
     }
+    #[test]
+    fn locally_confirmed_version_can_be_activated_and_rolled_back_without_a_manifest() {
+        let temp = fixture::temporary();
+        let root = &temp.0;
+        Installer::new(root.into()).unwrap().claim_root().unwrap();
+        let mut state = VersionState::initial();
+        let next = InstalledVersion {
+            commit: "a".repeat(40),
+            sequence: 0,
+            manifest_digest: None,
+        };
+        state.activate(next.clone()).unwrap();
+        save(root, &state).unwrap();
+        let mut state = load(root).unwrap();
+        assert_eq!(state.current, next);
+        assert_eq!(state.highest_revision, 0);
+        state.rollback().unwrap();
+        assert_eq!(state.current, InstalledVersion::initial());
+        assert_eq!(state.previous, Some(next));
+    }
+
     #[test]
     fn interrupted_candidates_never_change_the_active_version() {
         let temp = fixture::temporary();

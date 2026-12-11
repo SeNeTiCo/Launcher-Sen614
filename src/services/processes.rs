@@ -1,12 +1,12 @@
 use crate::error::{LauncherError, Result};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     path::Path,
     process::{Command, Stdio},
 };
 
-pub fn command(program: &str) -> Command {
+pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut c = Command::new(program);
     // Do not inherit loader injections or settings from another xmem session.
     for (key, _) in std::env::vars_os() {

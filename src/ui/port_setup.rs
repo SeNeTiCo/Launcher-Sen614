@@ -6,10 +6,25 @@ use iced::{
 impl App {
     pub(super) fn port_setup_update(&mut self, message: Message) -> Task<Message> {
         let language = self.config.language;
+        let is_larp = self.port == Port::LarpCity;
+        let root = PathBuf::from(&self.root);
         match message {
             Message::OpenPortSetup => {
                 self.settings_open = false;
                 self.port_setup_open = true;
+                if is_larp {
+                    match (
+                        crate::core::larpcity::selected_directory(&root),
+                        crate::core::larpcity::selected_save(&root),
+                    ) {
+                        (Ok(directory), Ok(save)) => {
+                            self.port_directory = directory.display().to_string();
+                            self.save_directory = save.display().to_string();
+                        }
+                        (Err(error), _) | (_, Err(error)) => self.status = error.to_string(),
+                    }
+                    return Task::none();
+                }
                 self.save_directory = self
                     .config
                     .save_data_directory
@@ -45,7 +60,11 @@ impl App {
                             .args(
                                 [
                                     "--title",
-                                    "Selecionar instalação do xmem",
+                                    if is_larp {
+                                        "Selecionar instalação do LarpCity"
+                                    } else {
+                                        "Selecionar instalação do xmem"
+                                    },
                                     "--getexistingdirectory",
                                 ]
                                 .map(|arg| language.translate(arg)),
@@ -84,9 +103,13 @@ impl App {
                 let path = PathBuf::from(&self.port_directory);
                 let (tx, rx) = iced::futures::channel::oneshot::channel();
                 std::thread::spawn(move || {
-                    let result = crate::core::reference::validate_at(&path)
-                        .map(|p| p.display().to_string())
-                        .map_err(|e| e.to_string());
+                    let result = if is_larp {
+                        crate::core::larpcity::select_manual(&root, &path)
+                    } else {
+                        crate::core::reference::validate_at(&path)
+                    }
+                    .map(|p| p.display().to_string())
+                    .map_err(|e| e.to_string());
                     let _ = tx.send(result);
                 });
                 return Task::perform(
@@ -101,6 +124,11 @@ impl App {
                 self.port_picking = false;
                 match result {
                     Ok(path) => {
+                        if is_larp {
+                            self.port_directory = path;
+                            self.status = "Instalação do LarpCity selecionada.".into();
+                            return Task::none();
+                        }
                         let previous = self.config.clone();
                         self.config.existing_port_directory = Some(path.into());
                         self.config.use_existing_environment = true;
@@ -126,7 +154,11 @@ impl App {
                             .args(
                                 [
                                     "--title",
-                                    "Selecionar pasta de save do XMEM",
+                                    if is_larp {
+                                        "Selecionar pasta de save do LarpCity"
+                                    } else {
+                                        "Selecionar pasta de save do XMEM"
+                                    },
                                     "--getexistingdirectory",
                                 ]
                                 .map(|arg| language.translate(arg)),
@@ -167,6 +199,11 @@ impl App {
                 let (tx, rx) = iced::futures::channel::oneshot::channel();
                 std::thread::spawn(move || {
                     let result = (|| {
+                        if is_larp {
+                            return crate::core::larpcity::select_save(&root, &selected)
+                                .map(|p| p.display().to_string())
+                                .map_err(|e| e.to_string());
+                        }
                         let game = game.ok_or_else(|| {
                             "Selecione primeiro a pasta do jogo na tela do port".to_string()
                         })?;
@@ -190,6 +227,12 @@ impl App {
                 self.port_picking = false;
                 match result {
                     Ok(path) => {
+                        if is_larp {
+                            self.save_directory = path;
+                            self.status =
+                                "Save do LarpCity selecionado para o próximo início.".into();
+                            return Task::none();
+                        }
                         let previous = self.config.clone();
                         self.config.save_data_directory = Some(PathBuf::from(&path));
                         match self.save() {
@@ -211,6 +254,7 @@ impl App {
         Task::none()
     }
     pub(super) fn view_port_setup(&self) -> Element<'_, Message> {
+        let is_larp = self.port == Port::LarpCity;
         let choose = button(self.localized_text("Escolher pasta"))
             .padding([10, 16])
             .style(theme::secondary_button);
@@ -241,9 +285,13 @@ impl App {
         };
         let header = row![
             column![
-                self.localized_text("XMEM / INSTALAÇÃO")
-                    .size(11)
-                    .color(theme::ACCENT_PURPLE),
+                self.localized_text(if is_larp {
+                    "LARPCITY / INSTALAÇÃO"
+                } else {
+                    "XMEM / INSTALAÇÃO"
+                })
+                .size(11)
+                .color(theme::ACCENT_PURPLE),
                 self.localized_text("Configurar este port").size(28)
             ]
             .spacing(6),
@@ -251,7 +299,41 @@ impl App {
             back
         ]
         .align_y(Alignment::Center);
-        let card=container(column![self.localized_text("Já tem o xmem instalado?").size(20),self.localized_text("Selecione a pasta da instalação do port que contém run.sh. Esta opção é para adicionar uma instalação manualmente; não é a pasta dos arquivos do jogo.").size(14).color(theme::TEXT_MUTED),row![text_input(&self.translate("Pasta da instalação do xmem"),&self.port_directory).on_input(Message::PortDirectory),choose].spacing(12).align_y(Alignment::Center),select].spacing(18)).padding(22).width(Length::Fill).style(theme::card);
+        let heading = if is_larp {
+            "Já tem o LarpCity instalado?"
+        } else {
+            "Já tem o xmem instalado?"
+        };
+        let description = if is_larp {
+            "Selecione a pasta LarpCity para Linux/Proton que contém bin/larp.exe e bin/fsr."
+        } else {
+            "Selecione a pasta da instalação do port que contém run.sh. Esta opção é para adicionar uma instalação manualmente; não é a pasta dos arquivos do jogo."
+        };
+        let placeholder = if is_larp {
+            "Pasta da instalação do LarpCity"
+        } else {
+            "Pasta da instalação do xmem"
+        };
+        let card = container(
+            column![
+                self.localized_text(heading).size(20),
+                self.localized_text(description)
+                    .size(14)
+                    .color(theme::TEXT_MUTED),
+                row![
+                    text_input(&self.translate(placeholder), &self.port_directory)
+                        .on_input(Message::PortDirectory),
+                    choose,
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+                select,
+            ]
+            .spacing(18),
+        )
+        .padding(22)
+        .width(Length::Fill)
+        .style(theme::card);
         let choose_save = button(self.localized_text("Escolher pasta"))
             .padding([10, 16])
             .style(theme::secondary_button);
@@ -266,15 +348,21 @@ impl App {
                 use_save.on_press(Message::ValidateSave),
             )
         };
-        let active_save = self
-            .config
-            .save_data_directory
-            .as_ref()
-            .map(|p| format!("Pasta ativa de dados do save: {}", p.display()))
-            .unwrap_or_default();
+        let active_save = if is_larp {
+            crate::core::larpcity::selected_save(std::path::Path::new(&self.root))
+                .ok()
+                .map(|p| format!("Pasta ativa de dados do save: {}", p.display()))
+                .unwrap_or_default()
+        } else {
+            self.config
+                .save_data_directory
+                .as_ref()
+                .map(|p| format!("Pasta ativa de dados do save: {}", p.display()))
+                .unwrap_or_default()
+        };
         let save_card = container(column![
             self.localized_text("Já tem um save do jogo?").size(20),
-            self.localized_text("Escolha a pasta data, a pasta com o ID do jogo ou sua pasta saves. Mantenha a estrutura original do XMEM com as pastas de usuário, contêineres e arquivos de dados.")
+            self.localized_text(if is_larp { "Escolha a pasta data do LarpCity, a pasta com o ID do jogo ou sua pasta saves. Preserve as pastas de usuário, contêineres, manifest e arquivos de dados." } else { "Escolha a pasta data, a pasta com o ID do jogo ou sua pasta saves. Mantenha a estrutura original do XMEM com as pastas de usuário, contêineres e arquivos de dados." })
                 .size(14).color(theme::TEXT_MUTED),
             row![text_input(&self.translate("Pasta do save existente"), &self.save_directory)
                 .on_input(Message::SaveDirectory), choose_save].spacing(12).align_y(Alignment::Center),

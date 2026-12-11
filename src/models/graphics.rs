@@ -62,6 +62,16 @@ impl GraphicsSettings {
         }
         Ok(())
     }
+    pub(crate) fn operational_arguments(&self) -> impl Iterator<Item = String> + '_ {
+        ["VICTORY_LOG", "KEEP_FREE", "VICTORY_WARM_JOBS"]
+            .into_iter()
+            .filter_map(|key| {
+                self.overrides
+                    .get(key)
+                    .map(|value| format!("{key}={value}"))
+            })
+    }
+
     pub fn arguments(&self) -> Vec<String> {
         let (name, data) = match self.preset {
             QualityPreset::Minimum => ("potato", include_str!("../../config/xmem/minimum.conf")),

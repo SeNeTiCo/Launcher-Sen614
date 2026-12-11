@@ -83,7 +83,13 @@ impl App {
 
     fn view_main(&self) -> Element<'_, Message> {
         let idle = self.busy.is_none() && !self.copying;
-        let can_run = |_a: Action| idle;
+        let is_larp = self.port == Port::LarpCity;
+        let root = std::path::Path::new(&self.root);
+        let larp_installed = is_larp && crate::core::larpcity::installed(root);
+        let can_run = |action: Action| {
+            idle && self.port.supports(action)
+                && (!is_larp || action != Action::Play || crate::core::larpcity::can_play(root))
+        };
 
         let star_label = if self.config.support_preference == SupportPreference::AlreadyStarred {
             "Obrigado pelo apoio"
@@ -112,18 +118,28 @@ impl App {
 
         let header = row![
             column![
-                self.localized_text("BIBLIOTECA  /  XMEM")
-                    .size(11)
-                    .color(theme::ACCENT_PURPLE),
+                self.localized_text(if is_larp {
+                    "BIBLIOTECA  /  LARPCITY"
+                } else {
+                    "BIBLIOTECA  /  XMEM"
+                })
+                .size(11)
+                .color(theme::ACCENT_PURPLE),
                 self.localized_text("Grand Theft Auto VI")
                     .size(30)
                     .color(theme::TEXT_PRIMARY),
                 row![
                     icon("check"),
-                    self.localized_text(if self.config.use_existing_environment {
-                        "Ambiente existente selecionado"
+                    self.localized_text(if is_larp {
+                        format!(
+                            "LarpCity {} · {}",
+                            crate::core::larpcity::active_version(root),
+                            self.translate("Ajustes gráficos no F10")
+                        )
+                    } else if self.config.use_existing_environment {
+                        self.translate("Ambiente existente selecionado")
                     } else {
-                        "Instalação gerenciada pelo launcher"
+                        self.translate("Instalação gerenciada pelo launcher")
                     })
                     .size(12)
                     .color(theme::TEXT_MUTED)
@@ -190,8 +206,11 @@ impl App {
 
         let paths_block = column![game_card].spacing(12);
 
-        let port_installed =
-            crate::core::port::installed(std::path::Path::new(&self.root), &self.config);
+        let port_installed = if is_larp {
+            larp_installed
+        } else {
+            crate::core::port::installed(root, &self.config)
+        };
         let install_action = if port_installed {
             Action::Reinstall
         } else {
@@ -250,48 +269,27 @@ impl App {
                 b
             }
         };
-        let mut primary_actions = row![install_btn].spacing(14);
-        if port_installed {
-            let uninstall = button(self.localized_text("Desinstalar").size(15))
-                .padding([14, 18])
-                .style(theme::secondary_button);
-            primary_actions = primary_actions.push(if idle {
-                uninstall.on_press(Message::Run(Action::Uninstall))
+        let primary_actions = if is_larp {
+            if larp_installed {
+                row![play_btn]
             } else {
-                uninstall
-            });
-        }
-        let primary_actions = primary_actions.push(prepare_btn).push(play_btn);
-
-        let configure = button(self.localized_label("settings", "Ajustar configurações", 13))
-            .padding([10, 16])
-            .style(theme::purple_button);
-        let configure = if idle {
-            configure.on_press(Message::OpenSettings)
+                row![install_btn, play_btn].spacing(14)
+            }
         } else {
-            configure
+            let mut actions = row![install_btn].spacing(14);
+            if port_installed {
+                let uninstall = button(self.localized_text("Desinstalar").size(15))
+                    .padding([14, 18])
+                    .style(theme::secondary_button);
+                actions = actions.push(if idle {
+                    uninstall.on_press(Message::Run(Action::Uninstall))
+                } else {
+                    uninstall
+                });
+            }
+            actions.push(prepare_btn).push(play_btn)
         };
-        let framegen_card = container(
-            row![
-                column![
-                    self.localized_label("settings", "Configurações", 15),
-                    self.localized_text(format!(
-                        "Preset {} · {} ajuste(s) manual(is)",
-                        self.config.graphics.preset,
-                        self.config.graphics.overrides.len()
-                    ))
-                    .size(12)
-                    .color(theme::TEXT_MUTED)
-                ]
-                .spacing(5),
-                Space::new().width(Length::Fill),
-                configure
-            ]
-            .align_y(Alignment::Center),
-        )
-        .padding(16)
-        .width(Length::Fill)
-        .style(theme::card);
+
         let update_btn = |label: &'static str, a: Action| {
             let b = button(
                 container(self.localized_label(
@@ -409,15 +407,100 @@ impl App {
             .width(Length::Fill)
             .style(theme::card);
 
-        let page = column![
-            header,
-            primary_actions,
-            paths_block,
-            framegen_card,
-            updates_card,
-            activity_card,
-        ]
-        .spacing(18);
+        let mut page = column![header, primary_actions, paths_block].spacing(18);
+        if !is_larp {
+            page = page.push(updates_card);
+        } else if !larp_installed {
+            let packages = checkbox(self.packages)
+                .label(self.translate("Autorizar pacotes ausentes (o sistema pedirá autenticação)"))
+                .size(16)
+                .text_size(13);
+            page = page.push(if idle {
+                packages.on_toggle(Message::Packages)
+            } else {
+                packages
+            });
+        }
+        if larp_installed {
+            page = page.push(
+                container(
+                    column![
+                        row![
+                            update_btn("Atualizar para versão estável", Action::Update),
+                            update_btn("Atualizar para versão de teste", Action::UpdateTest),
+                        ]
+                        .spacing(8),
+                        update_btn("Restaurar anterior", Action::Rollback),
+                    ]
+                    .spacing(8),
+                )
+                .padding(16)
+                .width(Length::Fill)
+                .style(theme::card),
+            );
+        }
+        if larp_installed {
+            let follow_label = if graphics_runtime::follows(root) {
+                "Parar de acompanhar o RADV do Xmem"
+            } else {
+                "Acompanhar o RADV do Xmem"
+            };
+            let runtime = column![
+                row![
+                    self.localized_label("settings", "Runtime gráfico", 15),
+                    Space::new().width(Length::Fill),
+                    self.localized_text(graphics_runtime::active_proton(
+                        root,
+                        graphics_runtime::Port::LarpCity
+                    ))
+                    .size(12)
+                    .color(theme::TEXT_MUTED)
+                ]
+                .align_y(Alignment::Center),
+                row![
+                    update_btn(
+                        "Usar RADV do Xmem",
+                        Action::Runtime(RuntimeOperation::AdoptRadv)
+                    ),
+                    update_btn(
+                        "Restaurar RADV anterior",
+                        Action::Runtime(RuntimeOperation::RestoreRadv)
+                    ),
+                ]
+                .spacing(8),
+                row![
+                    update_btn(
+                        "Verificar GE-Proton",
+                        Action::Runtime(RuntimeOperation::UpdateProton)
+                    ),
+                    update_btn(
+                        "Restaurar GE-Proton anterior",
+                        Action::Runtime(RuntimeOperation::RestoreProton)
+                    ),
+                ]
+                .spacing(8),
+                row![
+                    update_btn(
+                        "Marcar combinação funcional",
+                        Action::Runtime(RuntimeOperation::Remember)
+                    ),
+                    update_btn(
+                        "Restaurar combinação funcional",
+                        Action::Runtime(RuntimeOperation::RestoreCombination)
+                    ),
+                ]
+                .spacing(8),
+                update_btn(follow_label, Action::Runtime(RuntimeOperation::FollowRadv)),
+            ]
+            .spacing(8);
+            page = page.push(
+                container(runtime)
+                    .padding(16)
+                    .width(Length::Fill)
+                    .style(theme::card),
+            );
+        }
+        let page = page.push(activity_card);
 
         let sidebar = self.view_ports_sidebar();
         let content =
@@ -440,46 +523,52 @@ impl App {
     }
 
     fn view_ports_sidebar(&self) -> Element<'_, Message> {
-        let xmem_active = self.port == Port::Xmem;
         // Shared artwork for every port: keep the supplied cover complete, without cropping.
         static COVER: std::sync::OnceLock<iced::widget::image::Handle> = std::sync::OnceLock::new();
-        let cover = image(
-            COVER
-                .get_or_init(|| {
-                    iced::widget::image::Handle::from_bytes(
-                        include_bytes!("../../assets/images/port-cover.png").as_slice(),
-                    )
-                })
-                .clone(),
-        )
-        .width(Length::Fill)
-        .height(299)
-        .content_fit(iced::ContentFit::Contain)
-        .border_radius(10);
+        let card = |port, name, cover_height| {
+            let selected = self.port == port;
+            let cover = image(
+                COVER
+                    .get_or_init(|| {
+                        iced::widget::image::Handle::from_bytes(
+                            include_bytes!("../../assets/images/port-cover.png").as_slice(),
+                        )
+                    })
+                    .clone(),
+            )
+            .width(Length::Fill)
+            .height(cover_height)
+            .content_fit(iced::ContentFit::Contain)
+            .border_radius(10);
 
-        let xmem_card = button(
-            column![
-                cover,
-                row![
-                    self.localized_text("VIctory-xmem")
-                        .size(16)
-                        .color(theme::TEXT_PRIMARY),
-                    Space::new().width(Length::Fill),
-                    self.localized_text(if xmem_active { "Selecionado" } else { "" })
+            let button = button(
+                column![
+                    cover,
+                    row![
+                        self.localized_text(name)
+                            .size(16)
+                            .color(theme::TEXT_PRIMARY),
+                        Space::new().width(Length::Fill),
+                        self.localized_text(if selected { "Selecionado" } else { "" })
+                            .size(11)
+                            .color(theme::ACCENT_LIME),
+                    ]
+                    .align_y(Alignment::Center),
+                    self.localized_text("Xbox Series X  /  PC")
                         .size(11)
-                        .color(theme::ACCENT_LIME),
+                        .color(theme::TEXT_MUTED),
                 ]
-                .align_y(Alignment::Center),
-                self.localized_text("Xbox Series X  /  PC")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-            ]
-            .spacing(12),
-        )
-        .padding(10)
-        .width(Length::Fill)
-        .style(theme::port_card(xmem_active))
-        .on_press(Message::SelectPort(Port::Xmem));
+                .spacing(12),
+            )
+            .padding(10)
+            .width(Length::Fill)
+            .style(theme::port_card(selected));
+            if self.busy.is_none() && !self.copying {
+                button.on_press(Message::SelectPort(port))
+            } else {
+                button
+            }
+        };
 
         container(
             column![
@@ -491,25 +580,28 @@ impl App {
                 ]
                 .spacing(9)
                 .align_y(Alignment::Center),
-                self.localized_text("VICTORY / XMEM")
-                    .size(10)
-                    .color(theme::TEXT_MUTED),
-                xmem_card,
+                scrollable(
+                    column![
+                        card(Port::Xmem, "VIctory-xmem", 200),
+                        card(Port::LarpCity, "LarpCity", 120),
+                    ]
+                    .spacing(10)
+                )
+                .height(Length::Fill),
                 {
                     let b = button(self.localized_label("settings", "Configurar este port", 13))
                         .padding([10, 14])
                         .width(Length::Fill)
                         .style(theme::purple_button);
                     if self.busy.is_none() && !self.copying {
-                        b.on_press(Message::OpenPortSetup)
+                        Element::from(b.on_press(Message::OpenPortSetup))
                     } else {
-                        b
+                        Element::from(b)
                     }
                 },
                 self.localized_text("Selecione um port para ver suas opções.")
                     .size(12)
                     .color(theme::TEXT_MUTED),
-                Space::new().height(Length::Fill),
             ]
             .spacing(18)
             .height(Length::Fill),

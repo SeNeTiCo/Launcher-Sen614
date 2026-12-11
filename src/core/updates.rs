@@ -5,9 +5,13 @@ use crate::{
         versions::{self, InstalledVersion, Preparation, VersionState},
     },
     error::{LauncherError, Result},
-    models::updates::{MANIFEST_LIMIT, Manifest, Release, UpdateSource, require},
+    models::{
+        config::LauncherConfig,
+        updates::{MANIFEST_LIMIT, Manifest, Release, UpdateSource, hex, require},
+        version::UPSTREAM_ORIGIN,
+    },
     services::{
-        dnf, downloads, git,
+        dnf, downloads, git, processes,
         signatures::{self, Temporary},
         storage::ConfigStore,
         system,
@@ -214,8 +218,87 @@ pub fn apply(root: &Path, authorize_packages: bool, mut progress: impl FnMut(&st
     progress("Atualização validada e ativada; versão anterior preservada");
     Ok(())
 }
+pub fn apply_main(
+    root: &Path,
+    mut progress: impl FnMut(&str),
+    confirm: impl FnOnce(&str, &str) -> Result<bool>,
+) -> Result<String> {
+    let _lock = versions::lock(root)?;
+    let config: LauncherConfig = ConfigStore::new(root.join("config.toml")).load()?;
+    require(
+        !config.use_existing_environment,
+        "A atualização pela main requer uma instalação gerenciada pelo launcher",
+    )?;
+    let mut state = versions::load(root)?;
+    let active = versions::validate(root, &state.current)?;
+    let current = processes::output(git::git(&active).args(["rev-parse", "HEAD"]))?;
+    let current = current.trim();
+    progress("Consultando a branch main");
+    let remote = processes::output(git::git(root).args([
+        "ls-remote",
+        "--exit-code",
+        UPSTREAM_ORIGIN,
+        "refs/heads/main",
+    ]))?;
+    let (candidate, reference) = remote.trim().split_once('\t').ok_or_else(|| {
+        LauncherError::Validation("Resposta inválida ao consultar a branch main".into())
+    })?;
+    require(
+        hex(candidate, 40) && reference == "refs/heads/main",
+        "Resposta inválida ao consultar a branch main",
+    )?;
+    if current == candidate {
+        return Ok("O port selecionado já está na versão mais recente.".into());
+    }
+    require(
+        candidate != state.current.commit,
+        "O SHA da main coincide com a pasta da instalação ativa; use Restaurar anterior",
+    )?;
+    if !confirm(current, candidate)? {
+        return Ok("Atualização cancelada".into());
+    }
+
+    if let Some(previous) = state.previous.clone().filter(|v| v.commit == candidate)
+        && versions::validate(root, &previous).is_ok_and(|p| {
+            processes::output(git::git(&p).args(["rev-parse", "HEAD"]))
+                .is_ok_and(|head| head.trim() == candidate)
+        })
+    {
+        state.activate(previous)?;
+    } else {
+        let log = root.join("logs/update-port.log");
+        progress("Obtendo o commit selecionado");
+        let checkout = git::prepare_incremental(root, candidate, &active, &log)?;
+        let version = InstalledVersion {
+            commit: candidate.into(),
+            sequence: 0,
+            manifest_digest: None,
+        };
+        let preparation = checkout.join(".launcher-preparation.toml");
+        record(&preparation, &version, "configuration", false)?;
+        execution::migrate_config(&active, &checkout)?;
+        installation::prepare_checkout(root, &checkout, &log, |step| {
+            versions::validate_code(&checkout, candidate)?;
+            record(&preparation, &version, step, false)?;
+            progress(&format!("Preparando atualização: {step}"));
+            Ok(())
+        })?;
+        versions::validate_code(&checkout, candidate)?;
+        installation::validate_artifacts(&checkout)?;
+        record(&preparation, &version, "complete", true)?;
+        versions::validate(root, &version)?;
+        state.activate(version)?;
+    }
+    versions::save(root, &state)?;
+    Ok("Atualização validada e ativada; versão anterior preservada".into())
+}
+
 pub fn rollback(root: &Path) -> Result<VersionState> {
     let _lock = versions::lock(root)?;
+    rollback_locked(root)
+}
+
+pub(crate) fn rollback_locked(root: &Path) -> Result<VersionState> {
     let mut state = versions::load(root)?;
     let previous = state
         .previous

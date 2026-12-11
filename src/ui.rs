@@ -10,6 +10,7 @@ mod worker;
 use crate::{
     core::{
         execution::{self, RunMode},
+        graphics_runtime::{self, Operation as RuntimeOperation},
         installation::Installer,
         versions,
     },
@@ -80,6 +81,7 @@ impl TerminalBuffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Port {
     Xmem,
+    LarpCity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +94,28 @@ enum Action {
     Prepare,
     Play,
     Update,
+    UpdateTest,
     Rollback,
+    Runtime(RuntimeOperation),
+}
+impl Port {
+    fn supports(self, action: Action) -> bool {
+        if self == Self::Xmem {
+            return action != Action::UpdateTest
+                && action != Action::Runtime(RuntimeOperation::FollowRadv);
+        }
+        matches!(
+            action,
+            Action::Select
+                | Action::Confirm
+                | Action::Install
+                | Action::Play
+                | Action::Update
+                | Action::UpdateTest
+                | Action::Rollback
+                | Action::Runtime(_)
+        )
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum SettingsSection {
@@ -313,6 +336,12 @@ impl App {
             self.config.support_elapsed_seconds.saturating_add(seconds);
         self.started += Duration::from_secs(seconds);
     }
+    fn log_root(&self) -> crate::error::Result<PathBuf> {
+        match self.port {
+            Port::Xmem => Ok(PathBuf::from(&self.root)),
+            Port::LarpCity => crate::core::larpcity::log_root(std::path::Path::new(&self.root)),
+        }
+    }
     fn save(&mut self) -> Result<(), String> {
         self.account();
         self.config.validate().map_err(|e| e.to_string())?;
@@ -453,8 +482,14 @@ impl App {
                 if self.copying {
                     return Task::none();
                 }
+                let root = match self.log_root() {
+                    Ok(root) => root,
+                    Err(error) => {
+                        self.status = error.to_string();
+                        return Task::none();
+                    }
+                };
                 self.copying = true;
-                let root = PathBuf::from(&self.root);
                 let (tx, rx) = iced::futures::channel::oneshot::channel();
                 std::thread::spawn(move || {
                     let result = crate::services::log_copy::copy_game_log_file(&root)
@@ -491,7 +526,13 @@ impl App {
                 }
             }
             Message::OpenLogsFolder => {
-                let logs = PathBuf::from(&self.root).join("logs");
+                let logs = match self.log_root() {
+                    Ok(root) => root.join("logs"),
+                    Err(error) => {
+                        self.status = error.to_string();
+                        return Task::none();
+                    }
+                };
                 std::thread::spawn(move || {
                     let _ = std::fs::create_dir_all(&logs);
                     let _ = processes::command("/usr/bin/xdg-open").arg(logs).status();
@@ -517,7 +558,12 @@ impl App {
                 }
             }
             Message::SelectPort(port) => {
-                self.port = port;
+                if self.busy.is_none() && !self.copying && self.port != port {
+                    self.port = port;
+                    self.logs.clear();
+                    self.status.clear();
+                    self.progress = None;
+                }
             }
             Message::Run(a) => {
                 if self.busy.is_some() || self.copying || self.port_picking {
@@ -703,6 +749,22 @@ pub fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn larp_enables_install_without_using_xmem_maintenance_actions() {
+        for action in [
+            Action::Play,
+            Action::Select,
+            Action::Confirm,
+            Action::Install,
+        ] {
+            assert!(Port::LarpCity.supports(action));
+        }
+        for action in [Action::Reinstall, Action::Uninstall, Action::Prepare] {
+            assert!(!Port::LarpCity.supports(action));
+            assert!(Port::Xmem.supports(action));
+        }
+    }
+
     #[test]
     fn language_selection_changes_display_and_persists_without_a_game_folder() {
         let temp = crate::test_support::temporary();

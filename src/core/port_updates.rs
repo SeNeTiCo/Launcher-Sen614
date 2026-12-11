@@ -307,6 +307,13 @@ fn update_checkout(
 pub fn rollback(root: &Path, progress: impl Fn(&str)) -> Result<String> {
     let _root_lock = processes::exclusive_lock(&root.join("install.lock"))?;
     idle(root)?;
+    let config: LauncherConfig = ConfigStore::new(root.join("config.toml")).load()?;
+    if !config.use_existing_environment && versions::load(root)?.previous.is_some() {
+        super::updates::rollback_locked(root)?;
+        return Ok(
+            "Port selecionado restaurado para a versão anterior à última atualização.".into(),
+        );
+    }
     let (_, path, folder) = context(root)?;
     let _port_lock = processes::exclusive_lock(&folder.join("operation.lock"))?;
     let mut state = load(&folder)?;

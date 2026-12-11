@@ -1,7 +1,8 @@
 use super::*;
 impl App {
     pub(super) fn run(&mut self, action: Action) {
-        if self.busy.is_some() {
+        let port = self.port;
+        if self.busy.is_some() || !port.supports(action) {
             return;
         }
         if matches!(
@@ -50,6 +51,26 @@ impl App {
             let report = |s: &str| {
                 let _ = tx.try_send(Event::Line(s.into()));
             };
+            let confirm = |current: &str, candidate: &str| {
+                let prompt = language.translate("Aplicar esta atualização ao port selecionado?");
+                let current_label = language.translate("Versão em uso");
+                let candidate_label = language.translate("Versão disponível");
+                let title = language.translate("Verificar e atualizar");
+                let message = format!(
+                    "{prompt}\n\n{current_label}\n{current}\n\n{candidate_label}\n{candidate}"
+                );
+                let status = processes::command("/usr/bin/kdialog")
+                    .args(["--title", &title, "--yesno", &message])
+                    .status()
+                    .map_err(|e| crate::error::LauncherError::io("/usr/bin/kdialog", e))?;
+                match status.code() {
+                    Some(0) => Ok(true),
+                    Some(1) => Ok(false),
+                    _ => Err(crate::error::LauncherError::Validation(
+                        "Não foi possível abrir a confirmação de atualização".into(),
+                    )),
+                }
+            };
             let result: Result<String, String> = (|| {
                 match action {
                     Action::Confirm => {
@@ -80,6 +101,10 @@ impl App {
                             .map_err(|e| e.to_string())?;
                         let _ = tx.send(Event::Selected(path));
                     }
+                    Action::Install if port == Port::LarpCity => {
+                        return crate::core::larpcity::install(&root, packages, report)
+                            .map_err(|e| e.to_string());
+                    }
                     Action::Install | Action::Reinstall | Action::Uninstall => {
                         let config = ConfigStore::new(root.join("config.toml"))
                             .load()
@@ -107,23 +132,49 @@ impl App {
                             .and_then(|i| i.run(packages, report))
                             .map_err(|e| e.to_string())?;
                     }
-                    Action::Update => {
-                        return crate::core::port_updates::update(&root, report)
+                    Action::Update | Action::UpdateTest => {
+                        if port == Port::LarpCity {
+                            return crate::core::larpcity::update(
+                                &root,
+                                action == Action::UpdateTest,
+                                report,
+                                confirm,
+                            )
+                            .map_err(|e| e.to_string());
+                        }
+                        return crate::core::updates::apply_main(&root, report, confirm)
                             .map_err(|e| e.to_string());
                     }
                     Action::Rollback => {
+                        if port == Port::LarpCity {
+                            return crate::core::larpcity::rollback(&root)
+                                .map_err(|e| e.to_string());
+                        }
                         return crate::core::port_updates::rollback(&root, report)
                             .map_err(|e| e.to_string());
                     }
+                    Action::Runtime(operation) => {
+                        let port = if port == Port::LarpCity {
+                            graphics_runtime::Port::LarpCity
+                        } else {
+                            graphics_runtime::Port::Xmem
+                        };
+                        return graphics_runtime::run(&root, port, operation, confirm, report)
+                            .map_err(|e| e.to_string());
+                    }
                     Action::Play | Action::Prepare => {
-                        let task = execution::start(
-                            root.clone(),
-                            if action == Action::Play {
-                                vec![RunMode::Play]
-                            } else {
-                                vec![RunMode::Shaders, RunMode::Warm]
-                            },
-                        );
+                        let task = if port == Port::LarpCity {
+                            crate::core::larpcity::start(root.clone())
+                        } else {
+                            execution::start(
+                                root.clone(),
+                                if action == Action::Play {
+                                    vec![RunMode::Play]
+                                } else {
+                                    vec![RunMode::Shaders, RunMode::Warm]
+                                },
+                            )
+                        };
                         loop {
                             if cancel.load(Ordering::Relaxed) {
                                 task.cancel();

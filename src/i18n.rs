@@ -278,6 +278,92 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     ("Instalar", "Install"),
     ("Silenciar", "Mute"),
+    (
+        "LarpCity RC.4 já instalado",
+        "LarpCity RC.4 is already installed",
+    ),
+    (
+        "LarpCity RC.4 instalado. Use Jogar para iniciar.",
+        "LarpCity RC.4 is installed. Select Play to start.",
+    ),
+    (
+        "Verificando o pacote Linux FULL oficial do LarpCity",
+        "Verifying the official LarpCity Linux FULL package",
+    ),
+    (
+        "Copiando os saves e ajustes existentes do piloto LarpCity",
+        "Copying the existing LarpCity pilot saves and settings",
+    ),
+    (
+        "A instalação do LarpCity requer pelo menos 1 GiB livre",
+        "LarpCity requires at least 1 GiB of free space to install",
+    ),
+    ("Ajustes gráficos no F10", "Graphics settings on F10"),
+    ("Atualizar para versão estável", "Update stable version"),
+    ("Atualizar para versão de teste", "Update test version"),
+    ("Runtime gráfico", "Graphics runtime"),
+    ("Usar RADV do Xmem", "Use Xmem RADV"),
+    ("Restaurar RADV anterior", "Restore previous RADV"),
+    ("Verificar GE-Proton", "Check GE-Proton"),
+    ("Restaurar GE-Proton anterior", "Restore previous GE-Proton"),
+    ("Marcar combinação funcional", "Mark working combination"),
+    (
+        "Restaurar combinação funcional",
+        "Restore working combination",
+    ),
+    ("Acompanhar o RADV do Xmem", "Follow Xmem RADV"),
+    (
+        "Parar de acompanhar o RADV do Xmem",
+        "Stop following Xmem RADV",
+    ),
+    (
+        "Aplicar esta atualização ao port selecionado?",
+        "Apply this update to the selected port?",
+    ),
+    ("Versão em uso", "Current version"),
+    ("Versão disponível", "Available version"),
+    (
+        "Selecionar instalação do LarpCity",
+        "Select LarpCity installation",
+    ),
+    (
+        "Selecionar pasta de save do LarpCity",
+        "Select LarpCity save folder",
+    ),
+    ("LARPCITY / INSTALAÇÃO", "LARPCITY / INSTALLATION"),
+    (
+        "Já tem o LarpCity instalado?",
+        "Already have LarpCity installed?",
+    ),
+    (
+        "Pasta da instalação do LarpCity",
+        "LarpCity installation folder",
+    ),
+    (
+        "Instalação do LarpCity selecionada.",
+        "LarpCity installation selected.",
+    ),
+    (
+        "Save do LarpCity selecionado para o próximo início.",
+        "LarpCity save selected for the next launch.",
+    ),
+    (
+        "Selecione a pasta LarpCity para Linux/Proton que contém bin/larp.exe e bin/fsr.",
+        "Select the Linux/Proton LarpCity folder containing bin/larp.exe and bin/fsr.",
+    ),
+    (
+        "Escolha a pasta data do LarpCity, a pasta com o ID do jogo ou sua pasta saves. Preserve as pastas de usuário, contêineres, manifest e arquivos de dados.",
+        "Choose the LarpCity data folder, the folder with the game ID, or its saves folder. Preserve the user folders, containers, manifest, and data files.",
+    ),
+    ("BIBLIOTECA  /  LARPCITY", "LIBRARY  /  LARPCITY"),
+    (
+        "LarpCity RC.4 · Ajustes gráficos no F10",
+        "LarpCity RC.4 · Graphics settings on F10",
+    ),
+    (
+        "Instale o LarpCity antes de jogar",
+        "Install LarpCity before playing",
+    ),
     ("BIBLIOTECA  /  XMEM", "LIBRARY  /  XMEM"),
     (
         "Instalação gerenciada pelo launcher",
@@ -1173,6 +1259,30 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     (
         "Preparando GE-Proton verificado",
         "Preparing verified GE-Proton",
+    ),
+    ("Consultando a branch main", "Checking the main branch"),
+    (
+        "Obtendo o commit selecionado",
+        "Fetching the selected commit",
+    ),
+    (
+        "Instalar este commit da branch main do repositório?",
+        "Install this commit from the repository’s main branch?",
+    ),
+    ("Commit em uso", "Current commit"),
+    ("Commit da main", "Commit on main"),
+    ("Atualização cancelada", "Update canceled"),
+    (
+        "A atualização pela main requer uma instalação gerenciada pelo launcher",
+        "Updating from main requires an installation managed by the launcher",
+    ),
+    (
+        "Não foi possível abrir a confirmação de atualização",
+        "Could not open the update confirmation",
+    ),
+    (
+        "Resposta inválida ao consultar a branch main",
+        "Invalid response while checking the main branch",
     ),
     ("Obtendo commit aprovado", "Fetching the approved commit"),
     ("Preparando Rust 1.98.1", "Preparing Rust 1.98.1"),

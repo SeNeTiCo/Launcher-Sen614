@@ -12,6 +12,11 @@
 /logs/
 /data/
 /runtimes/
+/ports/
+/graphics-runtime/
+/updates/
+/source.git/
+/save-backups/
 /toolchains/
 /versions/
 /downloads/
@@ -32,6 +37,19 @@
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+/.ssh/
+/.gnupg/
+
+# Editor caches and disposable local files
+/.idea/
+/.vscode/
+**/__pycache__/
+*.pyc
+*.tmp
+*.bak
+*~
 
 # Internal development notes, kept locally
 /docs/PROJECT-MEMORY.md

@@ -107,7 +107,9 @@ fn run(
                 "Operação cancelada antes do início".into(),
             ));
         }
-        let command = build_command(&root, &checkout, &game, &config, mode)?;
+        let mut command = build_command(&root, &checkout, &game, &config, mode)?;
+        super::graphics_runtime::xmem_command(&root, &checkout, &mut command)?;
+        let command = protect_game(&game.directory, &command);
         let result = session::supervise_version(
             command,
             mode.name(),
@@ -124,6 +126,45 @@ fn run(
     }
     outcome.ok_or_else(|| LauncherError::Validation("Nenhum processo iniciado".into()))
 }
+pub(crate) fn protect_game(
+    directory: &Path,
+    command: &std::process::Command,
+) -> std::process::Command {
+    // Keep the real UID and the PID used by Xmem's systemd scope. Mount the
+    // game recursively in a private namespace before dropping mount privileges.
+    let mut protected = processes::command("/usr/bin/unshare");
+    protected.args([
+        "--user", "--map-current-user", "--keep-caps", "--mount",
+        "--propagation", "private", "--", "/usr/bin/bash", "-euc",
+        r#"
+        /usr/bin/mount -o rbind,ro=recursive -- "$1" "$1"
+        options=$(/usr/bin/findmnt -n -o VFS-OPTIONS --target "$1")
+        case ",$options," in *,ro,*) ;; *) exit 1 ;; esac
+        printf 'Jogo montado somente para leitura: %s\n' "$options"
+        shift
+        exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs -- "$@"
+        "#,
+        "sen614-game-read-only",
+    ])
+    .arg(directory)
+    .arg(command.get_program())
+    .args(command.get_args());
+    if let Some(directory) = command.get_current_dir() {
+        protected.current_dir(directory);
+    }
+    for (key, value) in command.get_envs() {
+        match value {
+            Some(value) => {
+                protected.env(key, value);
+            }
+            None => {
+                protected.env_remove(key);
+            }
+        }
+    }
+    protected
+}
+
 fn configure(checkout: &Path, game: &Game) -> Result<()> {
     let path = checkout.join("run.conf");
     let previous = match read_config_text(&path) {
@@ -220,7 +261,7 @@ pub fn build_command(
     let mut c = processes::command("/usr/bin/bash");
     c.arg(checkout.join("run.sh"))
         .arg(mode.name())
-        .args(config.graphics.arguments())
+        .args(config.graphics.operational_arguments())
         // Respect VICTORY_LOG from the port/settings; otherwise use XMEM's
         // info default instead of a filter inherited from the parent process.
         .env_remove("RUST_LOG")
@@ -275,6 +316,41 @@ mod tests {
             .collect();
         assert_eq!(args, ["VICTORY_DATA_DIR=Z:\\tmp\\save existente"]);
     }
+    #[test]
+    fn managed_launch_leaves_graphics_settings_to_the_port() {
+        let game = Game {
+            directory: "/tmp/game".into(),
+            title_id: 0x7952987A,
+        };
+        let mut config = LauncherConfig::default();
+        config
+            .graphics
+            .overrides
+            .insert("VICTORY_OUTPUT".into(), "1920x1080".into());
+        config
+            .graphics
+            .overrides
+            .insert("VICTORY_LOG".into(), "warn".into());
+        let command = build_command(
+            Path::new("/tmp/launcher"),
+            Path::new("/tmp/port"),
+            &game,
+            &config,
+            RunMode::Play,
+        )
+        .unwrap();
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                "/tmp/port/run.sh",
+                "play",
+                "VICTORY_LOG=warn",
+                "VICTORY_DATA_DIR=Z:\\tmp\\launcher\\data",
+                "VICTORY_GAME_DIR=Z:\\tmp\\game",
+            ],
+        );
+    }
+
     #[test]
     fn managed_game_does_not_inherit_parent_logging_filter() {
         let game = Game {

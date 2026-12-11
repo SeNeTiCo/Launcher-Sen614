@@ -90,7 +90,10 @@ pub fn run(
         if cancel.load(Ordering::Relaxed) {
             return Err(LauncherError::Validation("Operação cancelada".into()));
         }
-        let command = command(&reference, &config, *mode);
+        let command = super::execution::protect_game(
+            &selected.directory,
+            &command(&reference, &config, *mode),
+        );
         let result = session::supervise_version(
             command,
             mode.name(),
@@ -124,7 +127,7 @@ fn command(reference: &Path, config: &LauncherConfig, mode: RunMode) -> std::pro
     let mut cmd = processes::command("/usr/bin/bash");
     cmd.arg(reference.join("run.sh"))
         .arg(mode.name())
-        .args(config.graphics.arguments())
+        .args(config.graphics.operational_arguments())
         // XMEM defaults to info. Keep its explicit VICTORY_LOG setting, but
         // do not let the launcher's parent environment silence game statistics.
         .env_remove("RUST_LOG")

@@ -2,211 +2,187 @@
 
 [English](README.md) | **Português (Brasil)**
 
-Launcher gráfico independente e de código aberto, escrito em Rust (Iced), criado exclusivamente para simplificar a preparação do ambiente Linux, a configuração e a execução do port **VIctory-xmem** no Fedora Linux com GPU AMD.
+Launcher gráfico independente e de código aberto, escrito em Rust com Iced, para **VIctory-xmem (Xmem)** e **LarpCity**, atualmente compatível com **Fedora Linux x86_64 e GPU AMD**.
 
-## Demonstração em vídeo
+A interface do aplicativo oferece **inglês e português do Brasil**.
 
-Veja como o Sen614 funciona no vídeo de demonstração:
+**Vídeo de demonstração:** [Assista ao Sen614 no YouTube](https://www.youtube.com/watch?v=xguVZ6WAhfA).
 
-[![Assista à demonstração do Sen614 no YouTube](https://img.youtube.com/vi/xguVZ6WAhfA/hqdefault.jpg)](https://youtu.be/xguVZ6WAhfA)
-
-**[▶ Assistir à demonstração no YouTube](https://youtu.be/xguVZ6WAhfA)**
-
-> **Aviso importante — Política Antipirataria e Conformidade Legal**
+> **Aviso antipirataria e legal**
 >
-> * O **Sen614 não incentiva, não facilita, não tolera e não tem qualquer vínculo com pirataria**.
-> * O aplicativo **não baixa, não hospeda, não distribui, não indexa e não inclui arquivos de jogos, ROMs, ISOs de jogos, chaves criptográficas de jogos ou firmwares de consoles**. Os downloads técnicos do instalador são o port, seus runtimes, ferramentas, SDKs e dependências, sujeitos às respectivas licenças e condições de uso.
-> * O **código próprio do launcher não implementa obtenção de chaves de jogos, descriptografia de jogos ou quebra de DRM**. Essa descrição se refere ao Sen614; o port e os runtimes são projetos externos e devem ser considerados separadamente.
-> * O Sen614 atua estritamente como uma ferramenta técnica independente para preparar o ambiente e executar de maneira mais simples o port **VIctory-xmem**, exigindo que o usuário forneça localmente seus próprios arquivos **obtidos de forma 100% legal**.
-> * **Por enquanto, o VIctory-xmem (Xmem) é o único port integrado e suportado pelo aplicativo.**
+> - O Sen614 não incentiva nem apoia pirataria. Não baixa, hospeda, distribui ou inclui arquivos de jogos, ROMs, ISOs, chaves criptográficas de jogos ou firmwares de consoles.
+> - O usuário deve fornecer seus próprios arquivos locais de jogos obtidos legalmente. **Os arquivos originais do jogo são acessados somente para leitura durante a execução.**
+> - O código próprio do Sen614 não implementa obtenção de chaves, descriptografia de jogos ou quebra de DRM.
+> - Os ports e runtimes externos são projetos separados, com licenças e termos próprios.
+> - O Sen614 não possui vínculo com fabricantes de hardware, publicadoras de jogos ou mantenedores dos ports externos.
+>
+> Consulte os [Termos de Uso](TERMS_OF_USE.md), o [Aviso Legal](DISCLAIMER.md) e o [NOTICE](NOTICE).
 
-## Apoie o projeto
+## Ports disponíveis
 
-O Sen614 é útil para você? Você pode deixar um café no Ko-fi como agradecimento pelo trabalho por trás do app. A doação é totalmente opcional.
+Os dois ports ficam no mesmo launcher, cada um com seu próprio card e sua tela **Configurar este port**.
 
-**[☕ Apoiar o Sen614 no Ko-fi](https://ko-fi.com/senetico)**
+Por padrão, instalações, saves, caches, prefixos e logs ficam em locais separados por port. Componentes do runtime podem ser compartilhados, e o usuário pode selecionar diretórios existentes de instalação ou saves.
 
----
+### VIctory-xmem
 
-## Estado do suporte e ambiente de teste
+- Instalação gerenciada pelo launcher ou seleção de uma instalação compatível existente.
+- Atualizações diretas do repositório oficial.
+- Restauração da versão anterior.
+- Remoção e recompilação do executável, preservando dependências e dados do usuário.
 
-* **Port único no momento:** Embora a interface possua estrutura de perfis e seleção de port, atualmente **apenas o VIctory-xmem** está implementado.
-* **Ambiente testado:** O aplicativo **só foi testado no Fedora KDE 45 (x86-64)** com GPU AMD.
-* **Condição real do ambiente de teste:** A máquina usada nos testes já possuía **OBS Studio** e **ChatGPT** instalados antes da execução do launcher. Como pacotes e bibliotecas compartilhadas já podiam estar presentes nesse sistema, a quantidade exata de pacotes baixados pode variar em uma instalação limpa do Fedora.
-* **Restrições de sistema:** A inspeção inicial recusa outras distribuições Linux, arquiteturas diferentes de `x86_64` e sistemas sem GPU AMD detectada. Outras versões do Fedora geram aviso e não foram testadas.
-* **Limites de compatibilidade:** O funcionamento depende do hardware e do runtime; não há garantia de compatibilidade com todas as GPUs AMD ou com todos os recursos gráficos (como geração de quadros ML).
+### LarpCity
 
----
+Integrado inicialmente na versão **`v1.3.1-linux-rc.4 — Linux/Proton`**, usando o pacote oficial **Linux FULL**.
 
-## O que o Sen614 faz (e o que não faz)
+- Instalação gerenciada pelo launcher ou seleção manual de uma instalação Linux FULL existente.
+- Canais independentes de atualização estável e de teste.
+- Restauração da versão anterior nas instalações gerenciadas.
+- Seleção de uma pasta de save existente.
+- Gerenciamento do runtime gráfico por port.
 
-### O que faz
+A instalação manual deve conter `bin/larp.exe` e os componentes do pacote Linux FULL, incluindo `bin/fsr`.
 
-* **Interface bilíngue:** Português e inglês.
-* **Inspeção do sistema:** Verifica Fedora x86-64, GPU AMD, instruções da CPU, memória RAM total e ferramentas necessárias.
-* **Validação técnica básica da pasta local:** Verifica se o diretório fornecido pelo usuário contém a estrutura mínima, o executável e o manifesto esperados pelo port antes de iniciar (não realiza verificação integral dos arquivos nem altera arquivos do jogo).
-* **Instalação do ambiente do port VIctory-xmem (Xmem):** Baixa o código-fonte público do port, compila e instala o executável `victory.exe`, instala pacotes Fedora ausentes (mediante autorização do usuário), baixa o runtime e dependências externas de terceiros (sujeitos às respectivas licenças) e prepara um ambiente privado em diretório próprio.
-* **Preparação de shaders e execução:** Executa os modos `shaders`, `warm` e `play` do `VIctory-xmem` com acompanhamento de atividade e opção de encerramento da sessão.
-* **Configurações e perfis:** Oferece presets (Mínimo, Médio e Alto), ajustes manuais validados, perfis locais e seleção de pasta de saves existente.
-* **Manutenção:** Permite atualizar o port, restaurar a versão anterior, recompilar apenas o executável e desinstalar o executável do port.
-* **Diagnóstico:** Mantém logs locais e exporta um arquivo TXT filtrado para compartilhamento.
+**As instalações manuais do LarpCity são atualizadas externamente.** As ações de atualização e restauração de versões do launcher atendem às instalações gerenciadas. Ações de desinstalação e reinstalação do LarpCity ainda não estão disponíveis.
 
-### O que NÃO faz
+## Configurações gráficas e runtime
 
-* **Não baixa, não hospeda e não distribui arquivos de jogos, ROMs, ISOs de jogos, chaves criptográficas de jogos ou firmwares de consoles.**
-* **Não incentiva pirataria**, não fornece links, instruções ou suporte para obtenção não autorizada de jogos ou conteúdo de terceiros.
-* **Não implementa, em seu código próprio, obtenção de chaves de jogos, descriptografia de jogos ou quebra de DRM.** A afirmação descreve o launcher; não constitui uma auditoria de todos os componentes externos que ele executa.
-* **Não substitui o driver Mesa do sistema** (compila e usa um driver Vulkan privado apenas na sessão do port).
-* **Não instala o Windows completo** (cria apenas um prefixo Wine privado configurado para o port).
-* **Não desbloqueia discos criptografados** nem coleta senhas de volumes externos.
-* **Não executa outros ports** além do VIctory-xmem nesta versão.
+O ambiente gerenciado usa componentes privados de **GE-Proton e Mesa RADV**, sem substituir o driver Mesa do sistema. Instalações existentes do Xmem mantêm sua própria configuração de runtime.
 
----
+**Cada port controla suas configurações gráficas pelo menu nativo.** O launcher não impõe presets gráficos, qualidade de upscaling ou limites de FPS.
 
-## Requisitos verificados pelo código
+O painel de runtime do LarpCity permite:
 
-| Item | Regra verificada |
+- Adotar o RADV fornecido pela base Xmem.
+- Manter o RADV selecionado ou acompanhar o RADV do Xmem.
+- Restaurar o RADV anterior.
+- Consultar e atualizar o GE-Proton dentro da família aceita.
+- Restaurar o GE-Proton anterior.
+- Marcar uma combinação de runtime como funcional e restaurar essa seleção depois.
+
+As seleções de RADV e GE-Proton podem ser restauradas de forma independente. Componentes incluídos no pacote Proton voltam junto com ele.
+
+**Limitação importante da instalação:** o LarpCity depende atualmente de uma base de runtime Xmem compatível e já preparada. Seu instalador verifica esses componentes, mas não prepara toda a base compartilhada de forma independente.
+
+Alguns componentes da base ainda apontam para a revisão Xmem `6d35379e9622b490ffcd1ff6b77da212c4554aa5`. Instalar uma revisão qualquer do Xmem não garante que esses requisitos estejam disponíveis.
+
+## Atualizações e recuperação
+
+- Cada port utiliza sua própria fonte oficial de atualização.
+- As atualizações incluem as verificações aplicáveis de origem, estrutura do pacote e integridade.
+- Versões gerenciadas do LarpCity são instaladas em diretórios separados.
+- A versão gerenciada anterior é preservada para restauração.
+- Atualizações gerenciadas do LarpCity criam uma cópia de recuperação da pasta de save selecionada, quando presente.
+
+Restaurar o port recupera a versão do port. Os backups de saves são cópias de recuperação; a restauração do port não substitui automaticamente os saves ativos.
+
+As atualizações executam código fornecido por projetos externos. Verificações de integridade não garantem que esse código esteja livre de falhas de segurança.
+
+## Requisitos e compatibilidade
+
+| Requisito | Detalhes |
 | --- | --- |
-| **Sistema operacional** | Fedora Linux `x86_64` (testado apenas no **Fedora KDE 45**). |
-| **GPU** | Dispositivo de vídeo AMD detectado no barramento PCI (`0x1002`). |
-| **CPU** | Instruções `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt`, `cx16`. |
-| **Sessão e permissões** | Usuário comum com `systemd` do usuário ativo. Autenticação via **Polkit** (`pkexec`) apenas para instalar pacotes Fedora ausentes. |
-| **Memória RAM** | Emite aviso abaixo de `24.576 MiB` (não é bloqueio absoluto nem garantia de desempenho). |
-| **Rede** | Necessária para baixar pacotes, runtime, SDKs, código-fonte e crates que ainda não estejam em cache. |
-| **Armazenamento** | Espaço adicional aos arquivos do jogo para runtime, SDKs, toolchains, compilação e caches. |
-| **Arquivos do jogo** | **Fornecidos exclusivamente pelo usuário a partir de cópia obtida legalmente.** O launcher apenas valida a pasta local e não baixa nem distribui jogos. |
+| **Sistema operacional** | Fedora Linux `x86_64`. Validado no **Fedora KDE 45**. As verificações de compatibilidade atualmente recusam outras distribuições. |
+| **GPU** | GPU AMD detectada no PCI. Os recursos gráficos necessários dependem do hardware, port e runtime. |
+| **Recursos da CPU** | `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt`, `cx16`. |
+| **Memória** | Recomendados 24 GiB ou mais. O launcher avisa abaixo de 24.576 MiB. |
+| **Sessão do usuário** | Executar como usuário comum, com uma sessão de usuário `systemd` ativa. |
+| **Instalação de pacotes** | Pacotes Fedora ausentes são instalados pelo Polkit, com autorização do usuário. |
+| **Arquivos do jogo** | Cópia local obtida legalmente e fornecida pelo usuário. |
+| **Sessão gráfica do LarpCity** | X11 ou XWayland, `DISPLAY` válido e arquivo `XAUTHORITY` acessível. |
+| **Dispositivo de renderização do LarpCity** | O script atual usa `/dev/dri/renderD128`; sistemas com várias GPUs podem precisar de adaptação adicional. |
+| **Base de runtime do LarpCity** | Os componentes compatíveis do Xmem descritos acima devem estar disponíveis. |
 
----
+Os testes usaram um ambiente Fedora existente, sem uma nova validação desta versão multiport em instalação limpa. Pacotes compartilhados já instalados podem alterar a quantidade de dependências baixadas.
 
-## Baixar e usar
+Dispositivos de controle são expostos ao runtime isolado do LarpCity. A compatibilidade depende do port e do runtime; isso não garante suporte a todos os controles.
 
-Baixe o aplicativo Linux x86-64 **`Sen614-0.1.0-x86_64.AppImage`** na página de **[Releases do Sen614](https://github.com/SeNeTiCo/launcher-Sen614/releases)**. **Não é necessário baixar o código-fonte nem compilar o launcher.**
+As integrações opcionais incluem `ffplay` para música do menu, MangoHud nas formas de execução compatíveis e `wl-copy` para copiar o arquivo de diagnóstico no Wayland.
 
-1. No Fedora 45 KDE, conceda permissão de execução nas propriedades do arquivo e abra-o com dois cliques como **usuário comum** (não use `sudo`). Se preferir, execute pelo terminal na pasta do arquivo:
-   ```bash
-   chmod +x ./Sen614-0.1.0-x86_64.AppImage
-   ./Sen614-0.1.0-x86_64.AppImage
-   ```
-2. Escolha o idioma e selecione a **sua pasta local contendo os arquivos da sua cópia legalmente obtida**.
-   * Se a pasta estiver em SSD externo ou volume com senha, monte e desbloqueie o disco no gerenciador de arquivos antes de selecionar.
-3. Inicie a instalação e autorize pelo Polkit a instalação dos pacotes Fedora ausentes.
-4. Aguarde o download dos componentes técnicos do ambiente, a compilação do port e a validação final.
-5. Escolha o preset/ajustes desejados, clique em **Preparar shaders** e depois em **Jogar**.
+## Download e instalação
 
----
+Os downloads publicados ficam na página de [Releases do Sen614](https://github.com/SeNeTiCo/launcher-Sen614/releases).
 
-## O que é baixado e instalado (transparência completa)
+**Versão 0.5.0:** consulte as [notas de release](docs/releases/0.5.0.md). As alterações foram compiladas e testadas localmente. Um AppImage com essas alterações ainda não está incluído; AppImages anteriores não contêm os novos recursos.
 
-O Sen614 prepara um ambiente privado (em `~/.local/share/victory-xmem-launcher` ou `$XDG_DATA_HOME/victory-xmem-launcher`) para compilar e executar o **VIctory-xmem**. **Nenhum arquivo de jogo ou conteúdo protegido por direitos autorais de jogos é baixado em nenhuma etapa.**
+Para uma release em AppImage:
 
-### 1. Pacotes do sistema (Fedora / DNF5)
+```bash
+chmod +x ./Sen614-*.AppImage
+./Sen614-*.AppImage
+```
 
-* O instalador possui uma **lista aprovada de 226 nomes de pacotes Fedora** (214 do perfil base + 12 complementos).
-* Ele verifica quais já estão instalados e solicita ao `dnf5` (com `install_weak_deps=True`) a instalação **apenas dos ausentes** e suas dependências.
-* A quantidade real baixada varia conforme os pacotes já presentes no computador (no ambiente de teste Fedora KDE 45 com OBS e ChatGPT instalados, a transação registrou **207 RPMs** instalados, com cerca de **867 MiB de download** e **3 GiB adicionais de espaço ocupado nessa etapa**). Esses valores se referem somente aos RPMs dessa transação; não incluem os downloads e o armazenamento de GE-Proton, toolchains, SDKs e demais componentes externos.
+Execute o launcher como usuário comum, sem `sudo`.
 
-### 2. Componentes externos baixados pelo instalador inicial
+### Configuração do Xmem
 
-As versões abaixo correspondem ao instalador inicial (commit `b581f7e0a8086158953a64068ba29305d5450d68` do VIctory-xmem). Atualizações futuras do port podem alterar scripts e dependências.
+1. Instale o ambiente Xmem gerenciado ou selecione uma instalação compatível existente.
+2. Autorize os pacotes Fedora ausentes quando solicitado.
+3. Selecione a pasta local do jogo quando necessário.
+4. Inicie o port e use o menu nativo para configurar os gráficos.
 
-| Componente | Versão / Referência inicial | Finalidade |
-| --- | --- | --- |
-| **VIctory-xmem** | Commit `b581f7e0a8086158953a64068ba29305d5450d68` | Código-fonte e scripts do port. |
-| **GE-Proton** | `GE-Proton11-16-x86_64` | Runtime Wine privado usado para executar o port. |
-| **Rust / Rustup** | Toolchains `1.98.1` e `1.100.1` + target `x86_64-pc-windows-msvc` | Compilação do port em ambiente dedicado (`toolchains/`). |
-| **Crates Rust do port** | Conforme `Cargo.lock` do VIctory-xmem | Bibliotecas Rust necessárias para compilar `victory.exe`. |
-| **xwin** | `0.10.0` (removido após uso) | Utilitário temporário para obter headers e libs MSVC/Windows SDK. |
-| **MSVC e Windows SDK** | Resolvidos pelo `xwin` (sem versão fixa no comando) | Cross-compilation do port em `deps/msvc`. |
-| **Mesa RADV** | `mesa-26.3.1` + patches do port | Compilado como driver Vulkan AMD privado (`deps/mesa-inst`). |
-| **vkd3d-proton** | Commit `71cae091b06571e51446cf2a937f0b04c237c04d` + patches e submódulos | Tradução D3D12 para Vulkan (`d3d12.dll`, `d3d12core.dll`). |
-| **DXC** | `v1.9.2609` (`dxc_2026_09_29.zip`) | Extração de `dxcompiler.dll` e `dxil.dll`. |
-| **DXVK** | `3.1.1` | Extração apenas de `dxgi.dll` (x64). |
-| **D3DCompiler 47** | Objeto fixado do projeto `fxc2` | Compilação de shaders (`d3dcompiler_47.dll`). |
-| **FidelityFX SDK** | `v2.4.0` | DLLs de upscaling e geração de quadros (`deps/fsr4`). |
-| **AMD FFX Driver** | `amdxcffx64_v4.1.1_398EA93C15D554EFB7ECE1F4CD057554.xz` | Componente AMD (`amdxcffx64.dll`) para FidelityFX. |
-| **Ambiente Python local** | `meson`, `mako`, `pyyaml`, `packaging` (+ transitivas como `MarkupSafe`) | Ambiente virtual (`deps/venv`) para configurar e gerar builds. |
+Monte e desbloqueie discos externos ou criptografados antes de selecionar seus diretórios.
 
-* **Verificação de integridade:** O GE-Proton possui verificação SHA-512 no launcher; `xwin`, DXC, DXVK, D3DCompiler 47, FidelityFX e AMD FFX possuem verificação SHA-256 nos scripts do setup inicial. Os pacotes Python e os SDKs obtidos pelo `xwin` não têm versão congelada no comando inicial.
-* **Compilação e prefixo:** O setup compila Mesa, vkd3d-proton e `victory.exe`, cria o prefixo Wine privado e o configura como Windows 11 (`winecfg -v win11`).
+### Configuração do LarpCity
 
-### 3. Contagens observadas e limites da medição
+1. Confirme que a base de runtime Xmem compatível já está disponível.
+2. Selecione o card do LarpCity.
+3. Instale o pacote Linux FULL gerenciado ou abra **Configurar este port** para selecionar uma instalação existente.
+4. Selecione a pasta do jogo e, opcionalmente, uma pasta de save existente.
+5. Inicie o LarpCity e configure os gráficos pelo menu nativo.
 
-Para evitar números imprecisos, a tabela abaixo resume o que foi efetivamente observado nos levantamentos técnicos:
+O LarpCity ainda não oferece um fluxo de primeira instalação totalmente independente em um sistema limpo.
 
-| Medida | Valor observado | Significado real |
-| --- | ---: | --- |
-| Lista aprovada de pacotes Fedora no código | 226 | Nomes verificados pelo instalador; **não** é total fixo de downloads. |
-| Transação RPM registrada na máquina de teste | 207 | Pacotes instalados pelo DNF no Fedora KDE 45 (com OBS e ChatGPT já instalados). |
-| Reconstrução histórica sem 7 pacotes prévios | 214 | Estimativa histórica para o mesmo estado de repositórios; **não** é ensaio limpo. |
-| Inventário RPM ampliado no ambiente local | 829 | Inclui bibliotecas já presentes no sistema e cadeias opcionais; **não** significa 829 downloads. |
-| Crates do port baixadas no log observado | 82 | Downloads únicos registrados no `installation.log` (de 100 entradas no lockfile do port). |
-| Componentes `rustup` baixados | 13 | Registrados na preparação das duas toolchains Rust. |
+Os dados gerenciados ficam em `~/.local/share/victory-xmem-launcher` ou em `$XDG_DATA_HOME/victory-xmem-launcher`, quando `XDG_DATA_HOME` está definido. Instalações e saves selecionados manualmente permanecem nos locais escolhidos.
 
-> **Nota de transparência:** O total exato de todos os artefatos baixados em uma instalação 100% limpa do Fedora KDE 45 ainda não foi medido em ambiente isolado (VM/container).
+## Logs e diagnóstico
 
----
+Cada port possui seus próprios logs de sessão. O launcher oferece:
 
-## Recursos opcionais e integrações
+- Compactação em segundo plano com verificação de integridade.
+- Retenção limitada dos logs de sessões arquivadas.
+- Exportação de diagnóstico filtrado em `.txt` durante a sessão.
+- Registros de FPS, tempos de quadro, memória e geração de quadros quando emitidos pelo port.
 
-A música, o overlay e a integração de clipboard usam ferramentas opcionais que não são solicitadas explicitamente pela lista de pacotes do instalador. Já as ferramentas de diálogos e abertura de links fazem parte dessa lista e são instaladas quando ausentes:
+**Limitação conhecida:** o filtro de privacidade pode ocultar campos técnicos posteriores a determinados caminhos de arquivo. Os dados completos permanecem no log local original, bruto ou arquivado.
 
-* **Música do menu:** Já incluída no aplicativo; reproduzida via `/usr/bin/ffplay` quando disponível. O instalador não solicita explicitamente o pacote que fornece `ffplay`.
-* **Overlay de FPS:** Detecta **MangoHud** previamente instalado (o launcher não instala nem altera configurações do MangoHud).
-* **Clipboard (Wayland):** Usa `/usr/bin/wl-copy` na exportação de diagnósticos. O instalador não solicita explicitamente o pacote `wl-clipboard`.
-* **Diálogos e links:** Usa `kdialog` e `xdg-open`. Os pacotes `kdialog` e `xdg-utils` estão na lista aprovada e são instalados quando ausentes.
+Revise o diagnóstico exportado antes de compartilhar. Logs brutos e saves devem ficar fora do repositório público.
 
----
+## Escopo de segurança
 
-## Configurações, atualização e desinstalação
+O launcher valida caminhos, resolve links simbólicos na seleção manual de instalações e protege a pasta selecionada do jogo com uma montagem somente para leitura durante a execução.
 
-* **Configuração inicial:** Preset **Mínimo**, perfil `series-x`, saída `1920x1080` e geração de quadros ML (ajustável pelo usuário). O perfil `series-s` desativa geração de quadros e FSR 4, limitando a saída até `1920x1080`.
-* **Verificar e atualizar:** Executa o `update.sh` do port (`origin/main`, build `release` de `victory`) preservando o estado anterior.
-* **Restaurar anterior:** Reverte o código/executável do port para o estado salvo anteriormente.
-* **Reinstalar:** Recompila apenas o `victory.exe` usando Cargo offline e dependências já presentes, mantendo backup em caso de falha.
-* **Desinstalar:** Remove **somente o executável do port**. Pacotes Fedora, dependências, prefixo, saves, caches e configurações são preservados (não executa `dnf remove`).
+O script de execução do LarpCity usa caminhos fixos para ferramentas do sistema e execução isolada do Python.
 
----
+Essas proteções não oferecem isolamento completo da conta do usuário:
 
-## Armazenamento, logs e privacidade
+- Scripts de preparação e atualização do Xmem executam com as permissões do usuário.
+- O LarpCity compartilha recursos necessários para gráficos e entrada, incluindo acesso ao X11/XWayland.
+- Executáveis selecionados manualmente continuam sendo código em que o usuário confia.
+- Projetos externos, runtimes, drivers e bibliotecas do sistema possuem seus próprios riscos de segurança.
 
-Os dados gerenciados ficam em `~/.local/share/victory-xmem-launcher` (ou `$XDG_DATA_HOME/victory-xmem-launcher`), organizados em `config.toml`, `profiles.toml`, `installation.toml`, `runtimes/`, `toolchains/`, `versions/`, `data/`, `logs/` e `downloads/`.
+Consulte a [revisão de segurança](docs/SECURITY-REVIEW.md) para conhecer o escopo da revisão e os avisos de dependências.
 
-* **Logs:** A saída completa das sessões é salva localmente e arquivada em `.xz`.
-* **Exportar diagnóstico:** Gera um arquivo `.txt` separado, filtrando caminhos pessoais e dados sensíveis identificados. Como `config.toml` e os logs brutos contêm caminhos locais, use sempre a função de exportação e revise o arquivo antes de compartilhar.
+## Compilação a partir do código-fonte
 
----
-
-## Compilar o launcher a partir do código-fonte
-
-O launcher usa Rust edição 2024 (`rust-toolchain.toml` define `1.100.1`). Na pasta com `Cargo.toml`:
+O projeto usa a edição 2024 do Rust. O arquivo `rust-toolchain.toml` especifica o **Rust 1.100.1**.
 
 ```bash
 cargo build --release --locked
 ```
 
-*Nota: Executar o binário já compilado não baixa as 257 crates do grafo Linux usadas para compilar o próprio launcher.*
+Compilar o launcher não prepara automaticamente todo o ambiente de runtime necessário aos ports.
 
----
+## Licença e componentes de terceiros
 
-## Conformidade legal, direitos autorais e responsabilidade do usuário
+O código original do Sen614 está sob a **Apache License 2.0**.
 
-O Sen614 foi projetado para operar em conformidade com as leis de direitos autorais e propriedade intelectual:
+Consulte [LICENSE](LICENSE), [NOTICE](NOTICE) e [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 
-1. **Natureza estritamente técnica e materiais de terceiros:** O Sen614 é uma interface gráfica e orquestradora de ambiente de compilação e execução no Linux. O pacote do launcher não inclui os arquivos do jogo necessários à execução. Ele utiliza bibliotecas, fontes, música, presets e recursos visuais de terceiros, que mantêm suas respectivas licenças e avisos. Consulte `THIRD_PARTY_LICENSES.txt`. A autorização de redistribuição das imagens em `assets/images` ainda não está documentada nos avisos do projeto.
-2. **Proibição de pirataria e política de moderação:** Este projeto **não incentiva, não apoia e não facilita a pirataria**. Solicitações, links, instruções ou discussões sobre como obter, baixar ou extrair arquivos de jogos de forma não autorizada não são permitidos em *Issues*, *Pull Requests* ou canais ligados ao projeto. A moderação cabe aos mantenedores, que analisarão os conteúdos e poderão removê-los, encerrar discussões e bloquear participantes que violem essa política. Essa é uma regra de participação nos canais do projeto, não um mecanismo automático do aplicativo.
-3. **Escopo do launcher quanto a DRM:** O código próprio do Sen614 não implementa funções de obtenção de chaves de jogos, descriptografia de jogos ou quebra de DRM. O launcher prepara e inicia programas externos; esta declaração descreve suas próprias funções e não certifica o comportamento de todas as versões do port ou dos runtimes externos.
-4. **Responsabilidade exclusiva do usuário:** O usuário é o único e exclusivo responsável por garantir que possui o direito legal de uso sobre os arquivos locais que escolher apontar no aplicativo, bem como por cumprir a legislação aplicável em sua jurisdição e os termos de licença de terceiros.
-5. **Independência e ausência de afiliação:** O Sen614 é um projeto independente, sem vínculo, patrocínio ou endosso de fabricantes de hardware, desenvolvedoras/publicadoras de jogos ou dos mantenedores dos projetos externos listados abaixo. Todas as marcas registradas mencionadas pertencem aos seus respectivos proprietários.
+Bibliotecas e assets incluídos mantêm suas próprias licenças, incluindo:
 
-Para os termos completos de uso e isenção de responsabilidade, consulte `TERMS_OF_USE.md` e `DISCLAIMER.md`.
+- Iced, Serde, TOML, thiserror, quick-xml, regex e rustix.
+- Fira Sans — OFL-1.1.
+- *Synth Wave by Alex*, de Alex McCulloch — CC0-1.0.
 
----
-
-## Licença e créditos
-
-* **Licença do Sen614:** **Apache License 2.0 (`Apache-2.0`)**. Consulte `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.txt`, `TERMS_OF_USE.md` e `DISCLAIMER.md`.
-* **Música incluída:** *Synth Wave by Alex*, por Alex McCulloch (Pro Sensory) — Licença **CC0 1.0 Universal (`CC0-1.0`)** ([OpenGameArt](https://opengameart.org/content/synth-wave-by-alex)).
-* **Bibliotecas do launcher:** Iced (interface gráfica), Serde, TOML, thiserror, quick-xml, regex e rustix. As licenças e os avisos correspondentes estão em `THIRD_PARTY_LICENSES.txt`.
-* **Fonte:** Fira Sans — SIL Open Font License 1.1; veja os avisos em `THIRD_PARTY_LICENSES.txt`.
-* **Presets e descrições de opções:** O catálogo em `config/xmem` utiliza presets e descrições provenientes do VIctory-xmem, commit `b581f7e0a8086158953a64068ba29305d5450d68`, sob `GPL-3.0-or-later`. Esse crédito se refere aos dados de configuração e às descrições usados no launcher; o programa VIctory-xmem é executado externamente. Consulte `config/xmem/README.md` e `THIRD_PARTY_LICENSES.txt`.
-* **Projetos externos utilizados pelo ambiente do port:** [VIctory-xmem](https://github.com/lobomfz/VIctory-xmem), [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton), [xwin](https://github.com/Jake-Shadle/xwin), [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler), [DXVK](https://github.com/doitsujin/dxvk) e [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Cada projeto mantém sua própria licença.
+Os projetos externos utilizados pelo launcher incluem VIctory-xmem, LarpCity, GE-Proton, Mesa RADV, vkd3d-proton, xwin, DirectXShaderCompiler, DXVK e FidelityFX SDK. Cada projeto mantém sua própria licença.

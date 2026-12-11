@@ -254,7 +254,7 @@ pub(crate) fn prepare_checkout(
     }
     let private_path = format!("{}:/usr/bin:/bin", cargo.join("bin").display());
     for step in [
-        "sdk", "dlls", "mesa", "vkd3d", "wine", "prefix", "victory", "fsr4", "win11",
+        "sdk", "dlls", "mesa", "vkd3d", "wine", "prefix", "victory", "fsr4",
     ] {
         before(step)?;
         let mut command = processes::command("/usr/bin/bash");
@@ -268,6 +268,30 @@ pub(crate) fn prepare_checkout(
             .env("PATH", &private_path);
         processes::run(&mut command, log)?;
     }
+
+    // The managed prefix needs Windows 11 even on revisions whose setup.sh
+    // no longer offers a win11 step.
+    before("win11")?;
+    let runtime = proton.join("files/bin");
+    let prefix = checkout.join("local/prefix");
+    let libraries = proton.join("files/lib/x86_64-linux-gnu");
+    processes::run(
+        processes::command(runtime.join("wine"))
+            .args(["winecfg", "-v", "win11"])
+            .current_dir(checkout)
+            .env("WINEPREFIX", &prefix)
+            .env("WINESERVER", runtime.join("wineserver"))
+            .env("LD_LIBRARY_PATH", &libraries),
+        log,
+    )?;
+    processes::run(
+        processes::command(runtime.join("wineserver"))
+            .arg("-w")
+            .current_dir(checkout)
+            .env("WINEPREFIX", &prefix)
+            .env("LD_LIBRARY_PATH", &libraries),
+        log,
+    )?;
     Ok(())
 }
 pub fn validate_artifacts(root: &Path) -> Result<()> {

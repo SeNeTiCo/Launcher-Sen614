@@ -4,6 +4,17 @@ use crate::{
 };
 use std::{collections::BTreeSet, process::Command};
 
+pub(crate) const LARPCITY_PACKAGES: &[&str] = &[
+    "bash",
+    "bubblewrap",
+    "coreutils",
+    "curl",
+    "python3",
+    "systemd",
+    "util-linux-core",
+    "vulkan-loader",
+];
+
 pub fn approved_packages() -> Vec<&'static str> {
     let mut packages: Vec<_> = include_str!("../../config/fedora-packages.txt")
         .lines()
@@ -26,13 +37,17 @@ pub fn approved_packages() -> Vec<&'static str> {
     packages
 }
 pub fn missing_packages() -> Result<Vec<String>> {
+    missing_from(&approved_packages())
+}
+
+pub(crate) fn missing_from(packages: &[&str]) -> Result<Vec<String>> {
     let installed = processes::output(processes::command("/usr/bin/rpm").args([
         "-qa",
         "--qf",
         "%{NAME}.%{ARCH}\\n",
     ]))?;
     let set: BTreeSet<&str> = installed.lines().collect();
-    Ok(approved_packages()
+    Ok(packages
         .iter()
         .filter(|p| {
             if p.ends_with(".i686") {
@@ -53,9 +68,9 @@ pub fn install_command(missing: &[String], authorized: bool) -> Result<Command> 
         ));
     }
     if missing.is_empty()
-        || missing
-            .iter()
-            .any(|p| !approved_packages().contains(&p.as_str()))
+        || missing.iter().any(|p| {
+            !approved_packages().contains(&p.as_str()) && !LARPCITY_PACKAGES.contains(&p.as_str())
+        })
     {
         return Err(LauncherError::Validation(
             "Lista de pacotes inválida".into(),
