@@ -1,188 +1,105 @@
-# Sen614
+# Sen614 v0.5.0 "Fusion"
 
 [English](README.md) | **Português (Brasil)**
 
-Launcher gráfico independente e de código aberto, escrito em Rust com Iced, para **VIctory-xmem (Xmem)** e **LarpCity**, atualmente compatível com **Fedora Linux x86_64 e GPU AMD**.
+**VIctory-xmem (Xmem) e LarpCity no mesmo launcher para Fedora Linux com GPU AMD.**
 
-A interface do aplicativo oferece **inglês e português do Brasil**.
+Instale, abra e atualize seus ports em uma interface em português ou inglês. Use instalações e saves que você já tem e ajuste os gráficos pelo menu do próprio port.
 
-**Vídeo de demonstração:** [Assista ao Sen614 no YouTube](https://www.youtube.com/watch?v=xguVZ6WAhfA).
+[▶ Veja o Fusion em ação](https://youtu.be/exh24Iy06N4) · [Downloads](https://github.com/SeNeTiCo/launcher-Sen614/releases) · [Apoie no Ko-fi](https://ko-fi.com/senetico)
 
-> **Aviso antipirataria e legal**
->
-> - O Sen614 não incentiva nem apoia pirataria. Não baixa, hospeda, distribui ou inclui arquivos de jogos, ROMs, ISOs, chaves criptográficas de jogos ou firmwares de consoles.
-> - O usuário deve fornecer seus próprios arquivos locais de jogos obtidos legalmente. **Os arquivos originais do jogo são acessados somente para leitura durante a execução.**
-> - O código próprio do Sen614 não implementa obtenção de chaves, descriptografia de jogos ou quebra de DRM.
-> - Os ports e runtimes externos são projetos separados, com licenças e termos próprios.
-> - O Sen614 não possui vínculo com fabricantes de hardware, publicadoras de jogos ou mantenedores dos ports externos.
->
-> Consulte os [Termos de Uso](TERMS_OF_USE.md), o [Aviso Legal](DISCLAIMER.md) e o [NOTICE](NOTICE).
+## O que você pode fazer
 
-## Ports disponíveis
+- Gerenciar Xmem e LarpCity no mesmo aplicativo, com instalações, saves e logs separados por padrão.
+- Instalar pelo launcher ou selecionar uma instalação compatível existente.
+- Atualizar os ports e voltar à versão anterior nas instalações gerenciadas compatíveis.
+- Escolher entre versões estáveis e de teste do LarpCity.
+- Guardar uma combinação funcional dos componentes gráficos do LarpCity e restaurá-la depois.
+- Exportar um diagnóstico para ajudar a investigar problemas.
 
-Os dois ports ficam no mesmo launcher, cada um com seu próprio card e sua tela **Configurar este port**.
+O launcher usa componentes gráficos próprios do ambiente dos ports, sem substituir o driver Mesa do sistema.
 
-Por padrão, instalações, saves, caches, prefixos e logs ficam em locais separados por port. Componentes do runtime podem ser compartilhados, e o usuário pode selecionar diretórios existentes de instalação ou saves.
+## Compatibilidade e consumo observado
 
-### VIctory-xmem
+O Sen614 é voltado para **Fedora Linux x86_64 com GPU AMD**. Você precisa fornecer sua própria cópia local do jogo, obtida legalmente.
 
-- Instalação gerenciada pelo launcher ou seleção de uma instalação compatível existente.
-- Atualizações diretas do repositório oficial.
-- Restauração da versão anterior.
-- Remoção e recompilação do executável, preservando dependências e dados do usuário.
+Estes foram os valores observados no teste do desenvolvedor:
 
-### LarpCity
-
-Integrado inicialmente na versão **`v1.3.1-linux-rc.4 — Linux/Proton`**, usando o pacote oficial **Linux FULL**.
-
-- Instalação gerenciada pelo launcher ou seleção manual de uma instalação Linux FULL existente.
-- Canais independentes de atualização estável e de teste.
-- Restauração da versão anterior nas instalações gerenciadas.
-- Seleção de uma pasta de save existente.
-- Gerenciamento do runtime gráfico por port.
-
-A instalação manual deve conter `bin/larp.exe` e os componentes do pacote Linux FULL, incluindo `bin/fsr`.
-
-**As instalações manuais do LarpCity são atualizadas externamente.** As ações de atualização e restauração de versões do launcher atendem às instalações gerenciadas. Ações de desinstalação e reinstalação do LarpCity ainda não estão disponíveis.
-
-## Configurações gráficas e runtime
-
-O ambiente gerenciado usa componentes privados de **GE-Proton e Mesa RADV**, sem substituir o driver Mesa do sistema. Instalações existentes do Xmem mantêm sua própria configuração de runtime.
-
-**Cada port controla suas configurações gráficas pelo menu nativo.** O launcher não impõe presets gráficos, qualidade de upscaling ou limites de FPS.
-
-O painel de runtime do LarpCity permite:
-
-- Adotar o RADV fornecido pela base Xmem.
-- Manter o RADV selecionado ou acompanhar o RADV do Xmem.
-- Restaurar o RADV anterior.
-- Consultar e atualizar o GE-Proton dentro da família aceita.
-- Restaurar o GE-Proton anterior.
-- Marcar uma combinação de runtime como funcional e restaurar essa seleção depois.
-
-As seleções de RADV e GE-Proton podem ser restauradas de forma independente. Componentes incluídos no pacote Proton voltam junto com ele.
-
-**Limitação importante da instalação:** o LarpCity depende atualmente de uma base de runtime Xmem compatível e já preparada. Seu instalador verifica esses componentes, mas não prepara toda a base compartilhada de forma independente.
-
-Alguns componentes da base ainda apontam para a revisão Xmem `6d35379e9622b490ffcd1ff6b77da212c4554aa5`. Instalar uma revisão qualquer do Xmem não garante que esses requisitos estejam disponíveis.
-
-## Atualizações e recuperação
-
-- Cada port utiliza sua própria fonte oficial de atualização.
-- As atualizações incluem as verificações aplicáveis de origem, estrutura do pacote e integridade.
-- Versões gerenciadas do LarpCity são instaladas em diretórios separados.
-- A versão gerenciada anterior é preservada para restauração.
-- Atualizações gerenciadas do LarpCity criam uma cópia de recuperação da pasta de save selecionada, quando presente.
-
-Restaurar o port recupera a versão do port. Os backups de saves são cópias de recuperação; a restauração do port não substitui automaticamente os saves ativos.
-
-As atualizações executam código fornecido por projetos externos. Verificações de integridade não garantem que esse código esteja livre de falhas de segurança.
-
-## Requisitos e compatibilidade
-
-| Requisito | Detalhes |
+| Item | Resultado do teste |
 | --- | --- |
-| **Sistema operacional** | Fedora Linux `x86_64`. Validado no **Fedora KDE 45**. As verificações de compatibilidade atualmente recusam outras distribuições. |
-| **GPU** | GPU AMD detectada no PCI. Os recursos gráficos necessários dependem do hardware, port e runtime. |
-| **Recursos da CPU** | `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt`, `cx16`. |
-| **Memória** | Recomendados 24 GiB ou mais. O launcher avisa abaixo de 24.576 MiB. |
-| **Sessão do usuário** | Executar como usuário comum, com uma sessão de usuário `systemd` ativa. |
-| **Instalação de pacotes** | Pacotes Fedora ausentes são instalados pelo Polkit, com autorização do usuário. |
-| **Arquivos do jogo** | Cópia local obtida legalmente e fornecida pelo usuário. |
-| **Sessão gráfica do LarpCity** | X11 ou XWayland, `DISPLAY` válido e arquivo `XAUTHORITY` acessível. |
-| **Dispositivo de renderização do LarpCity** | O script atual usa `/dev/dri/renderD128`; sistemas com várias GPUs podem precisar de adaptação adicional. |
-| **Base de runtime do LarpCity** | Os componentes compatíveis do Xmem descritos acima devem estar disponíveis. |
+| **Sistema** | Fedora KDE 45 |
+| **GPU** | AMD |
+| **Configuração gráfica** | Preset Series X, qualidade alta |
+| **Memória reportada (Commit)** | Aproximadamente **6,9 GB** |
+| **VRAM** | Aproximadamente **10,6 GB** |
 
-Os testes usaram um ambiente Fedora existente, sem uma nova validação desta versão multiport em instalação limpa. Pacotes compartilhados já instalados podem alterar a quantidade de dependências baixadas.
+Esses valores mostram o consumo naquele momento, não os requisitos mínimos. O consumo pode variar conforme a cena e as configurações. Commit é a leitura do overlay; considere também a RAM usada pelo sistema e por outros aplicativos.
 
-Dispositivos de controle são expostos ao runtime isolado do LarpCity. A compatibilidade depende do port e do runtime; isso não garante suporte a todos os controles.
+## Download e primeiros passos
 
-As integrações opcionais incluem `ffplay` para música do menu, MangoHud nas formas de execução compatíveis e `wl-copy` para copiar o arquivo de diagnóstico no Wayland.
+**A v0.5.0 está disponível como código-fonte; o AppImage do Fusion ainda não está incluído.** AppImages anteriores não têm as novidades desta versão. Consulte as [notas da atualização](docs/releases/0.5.0.md).
 
-## Download e instalação
-
-Os downloads publicados ficam na página de [Releases do Sen614](https://github.com/SeNeTiCo/launcher-Sen614/releases).
-
-**Versão 0.5.0:** consulte as [notas de release](docs/releases/0.5.0.md). As alterações foram compiladas e testadas localmente. Um AppImage com essas alterações ainda não está incluído; AppImages anteriores não contêm os novos recursos.
-
-Para uma release em AppImage:
+Para uma versão disponível em AppImage, baixe o arquivo na página de [Releases](https://github.com/SeNeTiCo/launcher-Sen614/releases), permita sua execução e abra:
 
 ```bash
 chmod +x ./Sen614-*.AppImage
 ./Sen614-*.AppImage
 ```
 
-Execute o launcher como usuário comum, sem `sudo`.
+Execute sem `sudo`.
 
-### Configuração do Xmem
+1. Escolha **Xmem** ou **LarpCity** no launcher.
+2. Instale pelo aplicativo ou use **Configurar este port** para selecionar uma instalação existente.
+3. Selecione a pasta do jogo e, se quiser, uma pasta de saves existente.
+4. Autorize a instalação dos pacotes necessários quando solicitado.
+5. Inicie o port e ajuste os gráficos pelo menu dele.
 
-1. Instale o ambiente Xmem gerenciado ou selecione uma instalação compatível existente.
-2. Autorize os pacotes Fedora ausentes quando solicitado.
-3. Selecione a pasta local do jogo quando necessário.
-4. Inicie o port e use o menu nativo para configurar os gráficos.
+**Para usar o LarpCity, você precisa primeiro de uma base Xmem compatível já preparada.** O launcher ainda não instala essa base de forma independente para o LarpCity.
 
-Monte e desbloqueie discos externos ou criptografados antes de selecionar seus diretórios.
+## Antes de começar
 
-### Configuração do LarpCity
+- Instalações manuais do LarpCity são atualizadas fora do launcher. Desinstalação e reinstalação do LarpCity ainda não estão disponíveis.
+- Atualizações gerenciadas do LarpCity guardam a versão anterior e uma cópia de recuperação dos saves, quando presentes. Voltar à versão anterior não restaura os saves automaticamente.
+- A compatibilidade com controles depende do port e dos componentes usados por ele.
+- Computadores com várias GPUs podem precisar de ajustes adicionais.
+- Os testes foram feitos em um Fedora já configurado; a instalação desta versão em um sistema limpo ainda não foi validada.
 
-1. Confirme que a base de runtime Xmem compatível já está disponível.
-2. Selecione o card do LarpCity.
-3. Instale o pacote Linux FULL gerenciado ou abra **Configurar este port** para selecionar uma instalação existente.
-4. Selecione a pasta do jogo e, opcionalmente, uma pasta de save existente.
-5. Inicie o LarpCity e configure os gráficos pelo menu nativo.
+## Precisa de ajuda?
 
-O LarpCity ainda não oferece um fluxo de primeira instalação totalmente independente em um sistema limpo.
+Exporte o diagnóstico pelo launcher e revise o arquivo antes de compartilhar. Se faltarem informações, consulte o log local original. Não publique saves nem logs brutos com dados pessoais.
 
-Os dados gerenciados ficam em `~/.local/share/victory-xmem-launcher` ou em `$XDG_DATA_HOME/victory-xmem-launcher`, quando `XDG_DATA_HOME` está definido. Instalações e saves selecionados manualmente permanecem nos locais escolhidos.
+<details>
+<summary>Detalhes técnicos e compilação</summary>
 
-## Logs e diagnóstico
+- O launcher aceita Fedora `x86_64` e verifica a presença de uma GPU AMD.
+- A CPU precisa oferecer `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt` e `cx16`.
+- O aviso abaixo de **24 GiB de RAM** usa a máquina de referência como comparação e não bloqueia a execução.
+- É necessária uma sessão de usuário `systemd` ativa. Pacotes ausentes são instalados pelo Polkit, com autorização.
+- O LarpCity usa X11 ou XWayland, com `DISPLAY` e `XAUTHORITY` válidos. O script atual usa `/dev/dri/renderD128`.
+- Instalações manuais do LarpCity precisam do pacote Linux FULL, incluindo `bin/larp.exe` e `bin/fsr`.
+- O ambiente gerenciado usa GE-Proton e Mesa RADV privados. É possível restaurar seleções anteriores ou uma combinação marcada como funcional.
+- Alguns componentes da base Xmem referenciam a revisão `6d35379e9622b490ffcd1ff6b77da212c4554aa5`; uma revisão qualquer não garante uma base compatível.
+- Dados gerenciados ficam em `~/.local/share/victory-xmem-launcher`, ou em `$XDG_DATA_HOME/victory-xmem-launcher`. Pastas selecionadas manualmente permanecem no local escolhido.
+- Integrações opcionais: `ffplay` para música, MangoHud nos caminhos compatíveis e `wl-copy` no Wayland.
 
-Cada port possui seus próprios logs de sessão. O launcher oferece:
-
-- Compactação em segundo plano com verificação de integridade.
-- Retenção limitada dos logs de sessões arquivadas.
-- Exportação de diagnóstico filtrado em `.txt` durante a sessão.
-- Registros de FPS, tempos de quadro, memória e geração de quadros quando emitidos pelo port.
-
-**Limitação conhecida:** o filtro de privacidade pode ocultar campos técnicos posteriores a determinados caminhos de arquivo. Os dados completos permanecem no log local original, bruto ou arquivado.
-
-Revise o diagnóstico exportado antes de compartilhar. Logs brutos e saves devem ficar fora do repositório público.
-
-## Escopo de segurança
-
-O launcher valida caminhos, resolve links simbólicos na seleção manual de instalações e protege a pasta selecionada do jogo com uma montagem somente para leitura durante a execução.
-
-O script de execução do LarpCity usa caminhos fixos para ferramentas do sistema e execução isolada do Python.
-
-Essas proteções não oferecem isolamento completo da conta do usuário:
-
-- Scripts de preparação e atualização do Xmem executam com as permissões do usuário.
-- O LarpCity compartilha recursos necessários para gráficos e entrada, incluindo acesso ao X11/XWayland.
-- Executáveis selecionados manualmente continuam sendo código em que o usuário confia.
-- Projetos externos, runtimes, drivers e bibliotecas do sistema possuem seus próprios riscos de segurança.
-
-Consulte a [revisão de segurança](docs/SECURITY-REVIEW.md) para conhecer o escopo da revisão e os avisos de dependências.
-
-## Compilação a partir do código-fonte
-
-O projeto usa a edição 2024 do Rust. O arquivo `rust-toolchain.toml` especifica o **Rust 1.100.1**.
+Para compilar, use o Rust **1.100.1** indicado em `rust-toolchain.toml`:
 
 ```bash
 cargo build --release --locked
 ```
 
-Compilar o launcher não prepara automaticamente todo o ambiente de runtime necessário aos ports.
+A compilação não instala os componentes necessários para executar os ports. O código usa Rust com Iced.
 
-## Licença e componentes de terceiros
+</details>
 
-O código original do Sen614 está sob a **Apache License 2.0**.
+## Apoie o desenvolvimento
 
-Consulte [LICENSE](LICENSE), [NOTICE](NOTICE) e [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+Gostou do Sen614? Você pode apoiar o projeto pelo [Ko-fi](https://ko-fi.com/senetico). Toda contribuição é voluntária.
 
-Bibliotecas e assets incluídos mantêm suas próprias licenças, incluindo:
+## Avisos e licença
 
-- Iced, Serde, TOML, thiserror, quick-xml, regex e rustix.
-- Fira Sans — OFL-1.1.
-- *Synth Wave by Alex*, de Alex McCulloch — CC0-1.0.
+O Sen614 é independente e não possui vínculo com fabricantes, publicadoras ou mantenedores dos ports. Não incentiva pirataria nem inclui ou baixa jogos, chaves ou firmware. Os arquivos originais do jogo são acessados somente para leitura durante a execução.
 
-Os projetos externos utilizados pelo launcher incluem VIctory-xmem, LarpCity, GE-Proton, Mesa RADV, vkd3d-proton, xwin, DirectXShaderCompiler, DXVK e FidelityFX SDK. Cada projeto mantém sua própria licença.
+Ports e atualizações executam código externo com as permissões do usuário. O launcher não oferece isolamento completo da conta. Consulte os [Termos de Uso](TERMS_OF_USE.md), o [Aviso Legal](DISCLAIMER.md) e a [revisão de segurança](docs/SECURITY-REVIEW.md).
+
+Código original sob a [Apache License 2.0](LICENSE). Componentes de terceiros mantêm suas próprias licenças: [NOTICE](NOTICE) e [licenças de terceiros](THIRD_PARTY_LICENSES.txt).
