@@ -19,6 +19,8 @@ Instale, abra e atualize seus ports em uma interface em português ou inglês. U
 
 O launcher usa componentes gráficos próprios do ambiente dos ports, sem substituir o driver Mesa do sistema.
 
+**Mais constância nos quadros do LarpCity:** nos testes do desenvolvedor no Fedora KDE 45 com GPU AMD, reutilizar a camada gráfica do Xmem pelo Fusion melhorou a regularidade dos quadros. Na percepção do desenvolvedor, a sensação ao jogar lembra a experiência no PS3. O resultado pode variar conforme o hardware, a cena e as configurações.
+
 ## Compatibilidade e consumo observado
 
 O Sen614 é voltado para **Fedora Linux x86_64 com GPU AMD**. Você precisa fornecer sua própria cópia local do jogo, obtida legalmente.

@@ -19,6 +19,8 @@ Install, launch, and update your ports through an interface in English or Portug
 
 The launcher uses graphics components within the ports' environment without replacing your system Mesa driver.
 
+**More consistent frames in LarpCity:** in the developer's tests on Fedora KDE 45 with an AMD GPU, reusing Xmem's graphics layer through Fusion improved frame consistency. To the developer, the gameplay feel recalls the PS3 experience. Results may vary with hardware, scene, and settings.
+
 ## Compatibility and observed usage
 
 Sen614 targets **Fedora Linux x86_64 with an AMD GPU**. You must supply your own legally obtained local copy of the game.
