@@ -4,9 +4,9 @@
 
 **VIctory-xmem (Xmem) and LarpCity in one launcher for Fedora Linux with an AMD GPU.**
 
-Install, launch, and update your ports through an interface in English or Portuguese. Use installations and saves you already have, and adjust graphics through each port's own menu.
+Install, launch, and update your ports through an interface in Portuguese or English. Use installations and saves you already have, and adjust graphics through each port's own menu.
 
-[▶ Watch Fusion in action](https://youtu.be/exh24Iy06N4) · [Downloads](https://github.com/SeNeTiCo/launcher-Sen614/releases) · [Support on Ko-fi](https://ko-fi.com/senetico)
+[▶ Watch Fusion in action](https://youtu.be/exh24Iy06N4) · [Downloads](https://github.com/SeNeTiCo/launcher-Sen614/releases) · [Support on Ko-fi](https://ko-fi.com/senetico) · [Release notes](docs/releases/0.5.0.md)
 
 ## What you can do
 
@@ -17,91 +17,142 @@ Install, launch, and update your ports through an interface in English or Portug
 - Save a working combination of LarpCity graphics components and restore it later.
 - Export diagnostics to help investigate problems.
 
-The launcher uses graphics components within the ports' environment without replacing your system Mesa driver.
+Sen614 uses graphics components within the ports' environment without replacing your system Mesa driver.
 
-**More consistent frames in LarpCity:** in the developer's tests on Fedora KDE 45 with an AMD GPU, reusing Xmem's graphics layer through Fusion improved frame consistency. To the developer, the gameplay feel recalls the PS3 experience. Results may vary with hardware, scene, and settings.
+**More consistent frames in LarpCity:** in the developer's tests on Fedora KDE 45 with an AMD GPU, reusing Xmem's graphics base through Fusion improved frame consistency. To the developer, the gameplay feel recalls the PS3 experience.
+
+Results may vary with hardware, scene, and graphics settings.
 
 ## Compatibility and observed usage
 
 Sen614 targets **Fedora Linux x86_64 with an AMD GPU**. You must supply your own legally obtained local copy of the game.
 
+The launcher displays a warning on computers with less than **24 GiB of RAM**, but does not prevent execution. This value is a reference, not a validated minimum requirement.
+
 These values were observed in the developer's test:
 
 | Item | Test result |
-| --- | --- |
+|---|---|
 | **System** | Fedora KDE 45 |
 | **GPU** | AMD |
 | **Graphics settings** | Series X preset, high quality |
 | **Reported memory (Commit)** | Approximately **6.9 GB** |
 | **VRAM** | Approximately **10.6 GB** |
 
-These values show usage at that moment, not minimum requirements. Usage can vary with the scene and settings. Commit is the overlay reading; also allow RAM for the operating system and other applications.
+These values represent usage observed during the test, not minimum hardware requirements.
+
+The Commit value is the performance monitor reading and does not necessarily represent physical RAM usage. Also consider the memory used by the operating system and other applications.
+
+### Test environment
+
+- **Version 0.0.1:** the installation process was tested on a clean Fedora KDE 45 environment containing only the system's default applications, ChatGPT, and OBS Studio.
+- **Version 0.5.0 Fusion:** tested on the same, previously used environment. The complete installation process for this version on a clean system has not yet been revalidated.
 
 ## Download and first steps
 
-**v0.5.0 is available as source code; the Fusion AppImage is not yet included.** Earlier AppImages do not contain this version's new features. See the [release notes](docs/releases/0.5.0.md).
+**[Download Sen614 v0.5.0 Fusion](https://github.com/SeNeTiCo/launcher-Sen614/releases)**
 
-For a version available as an AppImage, download the file from [Releases](https://github.com/SeNeTiCo/launcher-Sen614/releases), make it executable, and open it:
+1. On the Releases page, download `Sen614-0.5.0-fedora-x86_64`.
+2. Open the file from your **Downloads** folder in Dolphin. If prompted, choose **Execute**.
+3. If the file lacks permission to run, right-click it, open **Properties → Permissions**, allow execution, and open the file again.
 
-```bash
-chmod +x ./Sen614-*.AppImage
-./Sen614-*.AppImage
-```
+Run the launcher as your regular user, without `sudo`.
 
-Run without `sudo`.
+### Inside the launcher
 
-1. Choose **Xmem** or **LarpCity** in the launcher.
-2. Install through the app or use **Configure this port** to select an existing installation.
-3. Select the game folder and, optionally, an existing save folder.
-4. Authorize installation of required packages when prompted.
-5. Launch the port and adjust graphics through its menu.
+1. Install the compatible Xmem base through the launcher if it is not already installed.
+2. Choose **Xmem** or **LarpCity**.
+3. Install the port through the app or use **Configure this port** to select an existing installation.
+4. Select the game folder and, optionally, an existing save folder.
+5. Authorize installation of required packages when prompted.
+6. Launch the port and adjust graphics through its menu.
 
-**LarpCity requires a prepared, compatible Xmem base first.** The launcher does not yet install this base independently for LarpCity.
+**Important:** Fusion uses Xmem's graphics base to run LarpCity. You therefore need to install this base before using LarpCity, even if you already have the port installed.
+
+If you do not have LarpCity yet, Sen614 itself allows you to install it after preparing the Xmem base.
 
 ## Before you start
 
 - Manual LarpCity installations are updated outside the launcher. LarpCity uninstall and reinstall actions are not yet available.
-- Managed LarpCity updates keep the previous version and a recovery copy of saves when present. Returning to the previous version does not automatically restore saves.
+- Managed LarpCity updates preserve the previous version and a recovery copy of saves when present. Returning to the previous version does not automatically restore saves.
 - Controller compatibility depends on the port and its components.
 - Computers with multiple GPUs may need additional adjustments.
-- Testing used an existing Fedora setup; installation of this version on a clean system has not yet been validated.
+- External or encrypted drives must be mounted and unlocked before selecting files.
 
 ## Need help?
 
-Export diagnostics through the launcher and review the file before sharing it. If information is missing, check the original local log. Do not publish saves or raw logs containing personal data.
+Export diagnostics through the launcher and review the file before sharing it.
+
+If information is missing, check the original local log. Do not publish saves or raw logs that may contain personal data.
+
+## Support development
+
+Enjoying Sen614? You can support continued development on [Ko-fi](https://ko-fi.com/senetico).
+
+Every contribution is voluntary.
 
 <details>
 <summary>Technical details and building from source</summary>
 
+### Open from a terminal (optional)
+
+From your download folder, run these commands as your regular user, without `sudo`.
+
+```bash
+chmod +x ./Sen614-0.5.0-fedora-x86_64
+./Sen614-0.5.0-fedora-x86_64
+```
+
+### Technical requirements
+
 - The launcher accepts Fedora `x86_64` and checks for an AMD GPU.
 - The CPU must support `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `movbe`, `xsave`, `sse4_2`, `ssse3`, `popcnt`, and `cx16`.
-- The warning below **24 GiB of RAM** compares against the reference machine and does not block execution.
+- The warning below 24 GiB of RAM uses the reference machine for comparison and does not block execution.
 - An active user `systemd` session is required. Missing packages are installed through Polkit with authorization.
 - LarpCity uses X11 or XWayland with valid `DISPLAY` and `XAUTHORITY`. The current script uses `/dev/dri/renderD128`.
 - Manual LarpCity installations require the Linux FULL package, including `bin/larp.exe` and `bin/fsr`.
 - The managed environment uses private GE-Proton and Mesa RADV. Previous selections or a combination marked as working can be restored.
-- Some Xmem base components reference revision `6d35379e9622b490ffcd1ff6b77da212c4554aa5`; an arbitrary revision does not guarantee a compatible base.
-- Managed data is stored in `~/.local/share/victory-xmem-launcher`, or `$XDG_DATA_HOME/victory-xmem-launcher`. Manually selected folders stay in their chosen locations.
+- Fusion uses Xmem's graphics base to run LarpCity.
+- Some Xmem base components reference revision `6d35379e9622b490ffcd1ff6b77da212c4554aa5`. An arbitrary revision does not guarantee a compatible base.
+- Managed data is stored in `~/.local/share/victory-xmem-launcher` or `$XDG_DATA_HOME/victory-xmem-launcher`. Manually selected folders stay in their chosen locations.
 - Optional integrations: `ffplay` for music, MangoHud on supported launch paths, and `wl-copy` on Wayland.
 
-To build, use Rust **1.100.1** as specified in `rust-toolchain.toml`:
+### Building from source
+
+Sen614 is developed in Rust with Iced.
+
+If you downloaded `Sen614-0.5.0-fedora-x86_64`, the launcher is ready to open and you do not need to perform this step.
+
+To build Sen614 on Fedora, use Rust **1.100.1** as specified in `rust-toolchain.toml` and run this command from the project directory:
 
 ```bash
 cargo build --release --locked
 ```
 
-Building does not install the components required to run the ports. The code uses Rust with Iced.
+By default, Cargo writes the native Linux executable to `target/release/victory-xmem-launcher`.
+
+To open the launcher you built, run it as your regular user:
+
+```bash
+./target/release/victory-xmem-launcher
+```
+
+Preparing the components required to run the ports is a separate step from building the launcher.
 
 </details>
 
-## Support development
-
-Enjoying Sen614? You can support the project on [Ko-fi](https://ko-fi.com/senetico). Every contribution is voluntary.
-
 ## Notices and license
 
-Sen614 is independent and is not affiliated with hardware vendors, publishers, or port maintainers. It does not encourage piracy or include or download games, keys, or firmware. Original game files are accessed read-only during execution.
+Sen614 is an independent project and is not affiliated with hardware vendors, game publishers, or port maintainers.
 
-Ports and updates run external code with user permissions. The launcher does not provide complete user-account isolation. See the [Terms of Use](TERMS_OF_USE.md), [Disclaimer](DISCLAIMER.md), and [security review](docs/SECURITY-REVIEW.md).
+The launcher does not encourage or support piracy. It does not download, host, distribute, or include game files, game cryptographic keys, or console firmware.
 
-Original code is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their own licenses: [NOTICE](NOTICE) and [third-party licenses](THIRD_PARTY_LICENSES.txt).
+Sen614's own code does not implement key acquisition, game decryption, or DRM circumvention. Original game files are accessed read-only during execution.
+
+Ports and updates run external code with user permissions. The launcher does not provide complete user-account isolation.
+
+See the [Terms of Use](TERMS_OF_USE.md), [Disclaimer](DISCLAIMER.md), and [Security Review](docs/SECURITY-REVIEW.md).
+
+Sen614's original code is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their own licenses.
+
+See [NOTICE](NOTICE) and the [third-party licenses](THIRD_PARTY_LICENSES.txt).
