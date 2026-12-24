@@ -1,3 +1,4 @@
+pub mod larp_more_better;
 pub mod larp_xmem;
 pub mod xmem;
 
