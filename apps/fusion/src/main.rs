@@ -55,6 +55,101 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.len() == 1 && args[0] == "--larp-status" {
+        return match sen614_fusion::ports::larp_xmem::status() {
+            Ok(status) => {
+                if !status.xmem_available() {
+                    println!("larp-xmem indisponível: Xmem não instalado/adotado.");
+                } else if status.installed {
+                    println!(
+                        "larp-xmem instalado: {} ({})",
+                        status
+                            .package
+                            .as_ref()
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_default(),
+                        if status.manual {
+                            "instalação manual"
+                        } else if status.source
+                            == Some(sen614_fusion::ports::xmem::Source::LegacyV1)
+                        {
+                            "v1 adotado no lugar"
+                        } else {
+                            "instalação do Fusion"
+                        }
+                    );
+                    println!(
+                        "Versão ativa: {}",
+                        status.active_version.clone().unwrap_or_default()
+                    );
+                    println!(
+                        "Versão anterior: {}",
+                        status
+                            .previous_version
+                            .clone()
+                            .unwrap_or_else(|| "nenhuma".into())
+                    );
+                } else {
+                    println!("larp-xmem não instalado.");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Falha ao consultar larp-xmem: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.len() == 1 && args[0] == "--larp-dry-run" {
+        let result = (|| -> std::result::Result<(), String> {
+            use sen614_fusion::ports::{larp_xmem as larp, xmem};
+            let status = larp::status().map_err(|error| error.to_string())?;
+            let package = status
+                .package
+                .as_ref()
+                .ok_or_else(|| "larp-xmem não instalado".to_string())?;
+            let xmem_status = xmem::status().map_err(|error| error.to_string())?;
+            let xmem_root = xmem_status
+                .root
+                .as_ref()
+                .ok_or_else(|| "Xmem não instalado".to_string())?;
+            let xmem_config = xmem::load_config(&xmem_status).map_err(|error| error.to_string())?;
+            let game_dir = xmem_config
+                .game_directory
+                .as_ref()
+                .ok_or_else(|| "Pasta do jogo não configurada no Xmem".to_string())?;
+            let game = xmem::game::validate(game_dir).map_err(|error| error.to_string())?;
+            let larp_config =
+                larp::contract::load_configuration(xmem_root).map_err(|error| error.to_string())?;
+            let save =
+                larp::contract::selected_save(xmem_root).map_err(|error| error.to_string())?;
+            if larp_config.save_directory.is_some() {
+                xmem::saves::validate(&save, game.title_id).map_err(|error| error.to_string())?;
+            }
+            let state_dir = larp::contract::log_root(xmem_root);
+            let spec =
+                larp::build_launch_spec_for_test(xmem_root, package, &state_dir, &game, &save)
+                    .map_err(|error| error.to_string())?;
+            println!("program: {}", spec.program.to_string_lossy());
+            println!("cwd: {}", spec.cwd.display());
+            for arg in &spec.args {
+                let text = arg.to_string_lossy();
+                if text.len() > 200 {
+                    println!("arg: <script bash de {} bytes>", text.len());
+                } else {
+                    println!("arg: {text}");
+                }
+            }
+            Ok(())
+        })();
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Dry-run do larp-xmem falhou: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.len() == 1 && args[0] == "--xmem-dry-run" {
         let result = (|| -> std::result::Result<(), String> {
             use sen614_fusion::ports::xmem;
@@ -125,7 +220,7 @@ fn main() -> ExitCode {
         };
     }
     eprintln!(
-        "Uso: sen614-fusion [--version | --data-dir | --preflight | --xmem-status | --xmem-dry-run]"
+        "Uso: sen614-fusion [--version | --data-dir | --preflight | --xmem-status | --xmem-dry-run | --larp-status | --larp-dry-run]"
     );
     ExitCode::from(2)
 }

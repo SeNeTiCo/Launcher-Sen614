@@ -192,6 +192,10 @@ pub fn remember_combination(root: &Path) -> Result<()> {
     save(root, &state)
 }
 
+pub fn selected_radv(root: &Path) -> Result<Option<String>> {
+    Ok(load(root)?.current.radv)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::contract::{Game, XmemConfig, build_base_spec_with};

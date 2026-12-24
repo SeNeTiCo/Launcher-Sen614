@@ -12,7 +12,10 @@ use iced::{
 use sen614_ui_kit::theme;
 
 use crate::{
-    ports::xmem::{self, RunMode, StatusInfo, XmemConfig},
+    ports::{
+        larp_xmem as larp,
+        xmem::{self, RunMode, StatusInfo, XmemConfig},
+    },
     preflight::{self, Check, Report, ReportStatus},
 };
 
@@ -22,6 +25,7 @@ const MAX_LOG_LINES: usize = 200;
 enum Tab {
     Preflight,
     Xmem,
+    LarpXmem,
 }
 
 struct FusionApp {
@@ -39,9 +43,26 @@ struct FusionApp {
     xmem_logs: VecDeque<String>,
     xmem_rx: Option<Receiver<XmemEvent>>,
     xmem_confirm: Option<(Vec<String>, Vec<String>)>,
+    larp_status: Option<larp::StatusInfo>,
+    larp_manual_input: String,
+    larp_save_input: String,
+    larp_busy: bool,
+    larp_status_line: String,
+    larp_logs: VecDeque<String>,
+    larp_rx: Option<Receiver<LarpEvent>>,
+    larp_confirm: Option<(Vec<String>, Vec<String>)>,
 }
 
 enum XmemEvent {
+    Line(String),
+    NeedConfirm {
+        packages: Vec<String>,
+        tools: Vec<String>,
+    },
+    Done(Result<String, String>),
+}
+
+enum LarpEvent {
     Line(String),
     NeedConfirm {
         packages: Vec<String>,
@@ -65,6 +86,15 @@ enum Message {
     PlayXmem,
     UpdateXmem,
     RollbackXmem,
+    LarpManualInput(String),
+    LarpSaveInput(String),
+    LarpUseManual,
+    LarpSaveSaveDirectory,
+    InstallLarp,
+    ConfirmLarpInstall,
+    CancelLarpInstall,
+    PlayLarp,
+    RollbackLarp,
     Close,
 }
 
@@ -100,7 +130,16 @@ impl Default for FusionApp {
             xmem_logs: VecDeque::new(),
             xmem_rx: None,
             xmem_confirm: None,
+            larp_status: larp::status().ok(),
+            larp_manual_input: String::new(),
+            larp_save_input: String::new(),
+            larp_busy: false,
+            larp_status_line: String::new(),
+            larp_logs: VecDeque::new(),
+            larp_rx: None,
+            larp_confirm: None,
         };
+        app.refresh_larp();
         app.start_preflight();
         app
     }
@@ -223,6 +262,100 @@ impl FusionApp {
         );
     }
 
+    fn refresh_larp(&mut self) {
+        match larp::status() {
+            Ok(status) => {
+                if let Some(root) = &status.xmem_root
+                    && let Ok(config) = larp::contract::load_configuration(root)
+                {
+                    self.larp_manual_input = config
+                        .directory
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default();
+                    self.larp_save_input = config
+                        .save_directory
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default();
+                }
+                self.larp_status = Some(status);
+            }
+            Err(error) => {
+                self.larp_status_line = format!("Erro ao consultar larp-xmem: {error}");
+            }
+        }
+    }
+
+    fn push_larp_log(&mut self, line: String) {
+        for part in line.lines() {
+            if self.larp_logs.len() >= MAX_LOG_LINES {
+                self.larp_logs.pop_front();
+            }
+            self.larp_logs.push_back(part.chars().take(500).collect());
+        }
+    }
+
+    fn start_larp_task<F>(&mut self, busy_label: &str, job: F)
+    where
+        F: FnOnce(&dyn Fn(&str), &mpsc::Sender<LarpEvent>) + Send + 'static,
+    {
+        if self.larp_busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.larp_rx = Some(rx);
+        self.larp_busy = true;
+        self.larp_status_line = busy_label.to_string();
+        self.larp_logs.clear();
+        std::thread::spawn(move || {
+            let report = |line: &str| {
+                let _ = tx.send(LarpEvent::Line(line.to_string()));
+            };
+            job(&report, &tx);
+        });
+    }
+
+    fn start_larp_install(&mut self, authorized: bool) {
+        self.start_larp_task(
+            if authorized {
+                "Instalando larp-xmem…"
+            } else {
+                "Verificando dependências do larp-xmem…"
+            },
+            move |report, tx| {
+                if authorized {
+                    let result = larp::install(true, report).map_err(|error| error.to_string());
+                    let _ = tx.send(LarpEvent::Done(result));
+                    return;
+                }
+                match larp::dependency_plan() {
+                    Ok(plan) if !plan.supported => {
+                        let _ = tx.send(LarpEvent::Done(Err(
+                            "Distro não suportada para instalação automática de pacotes.".into(),
+                        )));
+                    }
+                    Ok(plan)
+                        if !plan.missing_packages.is_empty() || !plan.missing_tools.is_empty() =>
+                    {
+                        let _ = tx.send(LarpEvent::NeedConfirm {
+                            packages: plan.missing_packages,
+                            tools: plan.missing_tools,
+                        });
+                    }
+                    Ok(_) => {
+                        let result =
+                            larp::install(false, report).map_err(|error| error.to_string());
+                        let _ = tx.send(LarpEvent::Done(result));
+                    }
+                    Err(error) => {
+                        let _ = tx.send(LarpEvent::Done(Err(error.to_string())));
+                    }
+                }
+            },
+        );
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => {
@@ -272,6 +405,42 @@ impl FusionApp {
                         }
                     }
                 }
+                let mut larp_events = Vec::new();
+                if let Some(rx) = &self.larp_rx {
+                    while let Ok(event) = rx.try_recv() {
+                        larp_events.push(event);
+                    }
+                }
+                for event in larp_events {
+                    match event {
+                        LarpEvent::Line(line) => {
+                            self.larp_status_line = line.clone();
+                            self.push_larp_log(line);
+                        }
+                        LarpEvent::NeedConfirm { packages, tools } => {
+                            self.larp_rx = None;
+                            self.larp_busy = false;
+                            self.larp_status_line =
+                                "Autorize a instalação dos pacotes necessários.".into();
+                            self.larp_confirm = Some((packages, tools));
+                        }
+                        LarpEvent::Done(result) => {
+                            self.larp_rx = None;
+                            self.larp_busy = false;
+                            match result {
+                                Ok(message) => {
+                                    self.larp_status_line = message.clone();
+                                    self.push_larp_log(message);
+                                }
+                                Err(error) => {
+                                    self.larp_status_line = format!("Erro: {error}");
+                                    self.push_larp_log(format!("Erro: {error}"));
+                                }
+                            }
+                            self.refresh_larp();
+                        }
+                    }
+                }
                 Task::none()
             }
             Message::RefreshPreflight => {
@@ -284,6 +453,8 @@ impl FusionApp {
                 self.tab = tab;
                 if tab == Tab::Xmem {
                     self.refresh_xmem();
+                } else if tab == Tab::LarpXmem {
+                    self.refresh_larp();
                 }
                 Task::none()
             }
@@ -383,6 +554,86 @@ impl FusionApp {
                 });
                 Task::none()
             }
+            Message::LarpManualInput(value) => {
+                self.larp_manual_input = value;
+                Task::none()
+            }
+            Message::LarpSaveInput(value) => {
+                self.larp_save_input = value;
+                Task::none()
+            }
+            Message::LarpUseManual => {
+                let input = self.larp_manual_input.trim().to_string();
+                self.start_larp_task(
+                    "Validando instalação manual do larp-xmem…",
+                    move |_r, tx| {
+                        let result = larp::select_manual(Path::new(&input))
+                            .map(|package| {
+                                format!("Instalação manual selecionada: {}", package.display())
+                            })
+                            .map_err(|error| error.to_string());
+                        let _ = tx.send(LarpEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
+            Message::LarpSaveSaveDirectory => {
+                let input = self.larp_save_input.trim().to_string();
+                self.start_larp_task("Validando pasta de saves do larp-xmem…", move |_r, tx| {
+                    let result = if input.is_empty() {
+                        Err("Informe uma pasta de saves válida.".to_string())
+                    } else {
+                        larp::select_save(Path::new(&input))
+                            .map(|path| {
+                                format!("Pasta de saves do larp-xmem salva: {}", path.display())
+                            })
+                            .map_err(|error| error.to_string())
+                    };
+                    let _ = tx.send(LarpEvent::Done(result));
+                });
+                Task::none()
+            }
+            Message::InstallLarp => {
+                self.start_larp_install(false);
+                Task::none()
+            }
+            Message::ConfirmLarpInstall => {
+                self.larp_confirm = None;
+                self.start_larp_install(true);
+                Task::none()
+            }
+            Message::CancelLarpInstall => {
+                self.larp_confirm = None;
+                self.larp_status_line = "Instalação do larp-xmem cancelada.".into();
+                Task::none()
+            }
+            Message::PlayLarp => {
+                self.start_larp_task(
+                    "larp-xmem em execução (o Fusion aguarda o término)…",
+                    |report, tx| {
+                        let result = match larp::launch(report) {
+                            Ok(outcome) => Ok(format!(
+                                "larp-xmem terminou (sucesso={}). Log: {}",
+                                outcome.success,
+                                outcome.log.display()
+                            )),
+                            Err(error) => Err(error.to_string()),
+                        };
+                        let _ = tx.send(LarpEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
+            Message::RollbackLarp => {
+                self.start_larp_task(
+                    "Restaurando versão anterior do larp-xmem…",
+                    |report, tx| {
+                        let result = larp::rollback(report).map_err(|error| error.to_string());
+                        let _ = tx.send(LarpEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
             Message::Close => iced::exit(),
         }
     }
@@ -395,39 +646,71 @@ impl FusionApp {
         if let Some((packages, tools)) = &self.xmem_confirm {
             return self.view_confirm_xmem_install(packages, tools);
         }
+        if let Some((packages, tools)) = &self.larp_confirm {
+            return self.view_confirm_larp_install(packages, tools);
+        }
         let status = if self.tab == Tab::Preflight {
             self.report.as_ref().map(|report| report.status)
         } else {
             None
         };
-        let status_label = if self.tab == Tab::Preflight {
-            if self.busy {
-                "VERIFICANDO"
-            } else if let Some(status) = status {
-                status.label()
-            } else {
-                "ERRO"
+        let status_label = match self.tab {
+            Tab::Preflight => {
+                if self.busy {
+                    "VERIFICANDO"
+                } else if let Some(status) = status {
+                    status.label()
+                } else {
+                    "ERRO"
+                }
             }
-        } else if self.xmem_busy {
-            "TRABALHANDO"
-        } else if self.xmem_status.as_ref().is_some_and(StatusInfo::installed) {
-            "XMEM PRONTO"
-        } else {
-            "XMEM NÃO INSTALADO"
+            Tab::Xmem => {
+                if self.xmem_busy {
+                    "TRABALHANDO"
+                } else if self.xmem_status.as_ref().is_some_and(StatusInfo::installed) {
+                    "XMEM PRONTO"
+                } else {
+                    "XMEM NÃO INSTALADO"
+                }
+            }
+            Tab::LarpXmem => {
+                if self.larp_busy {
+                    "TRABALHANDO"
+                } else if self
+                    .larp_status
+                    .as_ref()
+                    .is_some_and(|status| status.installed)
+                {
+                    "LARP-XMEM PRONTO"
+                } else if self
+                    .larp_status
+                    .as_ref()
+                    .is_some_and(|status| !status.xmem_available())
+                {
+                    "XMEM AUSENTE"
+                } else {
+                    "LARP-XMEM NÃO INSTALADO"
+                }
+            }
         };
         let status_color = match status {
             Some(ReportStatus::Compatible) => theme::ACCENT_LIME,
             Some(ReportStatus::Missing) => theme::ACCENT_PURPLE,
             Some(ReportStatus::Unsupported) => Color::from_rgb(0.95, 0.38, 0.38),
-            None => {
-                if self.tab == Tab::Xmem
-                    && self.xmem_status.as_ref().is_some_and(StatusInfo::installed)
+            None => match self.tab {
+                Tab::Xmem if self.xmem_status.as_ref().is_some_and(StatusInfo::installed) => {
+                    theme::ACCENT_LIME
+                }
+                Tab::LarpXmem
+                    if self
+                        .larp_status
+                        .as_ref()
+                        .is_some_and(|status| status.installed) =>
                 {
                     theme::ACCENT_LIME
-                } else {
-                    theme::TEXT_MUTED
                 }
-            }
+                _ => theme::TEXT_MUTED,
+            },
         };
         let badge = container(text(status_label).size(11).color(theme::TEXT_DARK))
             .padding([5, 10])
@@ -468,12 +751,14 @@ impl FusionApp {
         let tabs = row![
             tab_button("Compatibilidade", Tab::Preflight),
             tab_button("Xmem", Tab::Xmem),
+            tab_button("larp-xmem", Tab::LarpXmem),
         ]
         .spacing(8);
         let mut body = column![header, tabs].spacing(14).width(Length::Fill);
         body = match self.tab {
             Tab::Preflight => self.view_preflight(body),
             Tab::Xmem => self.view_xmem(body),
+            Tab::LarpXmem => self.view_larp(body),
         };
         let close = button(text("Fechar").size(14))
             .padding([10, 16])
@@ -809,6 +1094,254 @@ impl FusionApp {
                 .style(theme::card),
         );
         body
+    }
+
+    fn view_larp<'a>(
+        &'a self,
+        mut body: iced::widget::Column<'a, Message>,
+    ) -> iced::widget::Column<'a, Message> {
+        let idle = !self.larp_busy;
+        if let Some(status) = &self.larp_status {
+            if !status.xmem_available() {
+                body = body.push(
+                    container(
+                        text("Instale ou adote o Xmem primeiro. O larp-xmem reutiliza o runtime e os componentes gráficos do Xmem.")
+                            .size(14)
+                            .color(theme::TEXT_PRIMARY),
+                    )
+                    .padding(16)
+                    .width(Length::Fill)
+                    .style(theme::card),
+                );
+            } else if status.installed {
+                let mut info = column![
+                    text(format!(
+                        "larp-xmem pronto — {}",
+                        if status.manual {
+                            "instalação manual"
+                        } else if status.source == Some(xmem::Source::LegacyV1) {
+                            "v1 adotado no lugar"
+                        } else {
+                            "instalação do Fusion"
+                        }
+                    ))
+                    .size(17)
+                    .color(theme::ACCENT_LIME),
+                    text(format!(
+                        "Versão ativa: {}",
+                        status.active_version.clone().unwrap_or_default()
+                    ))
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
+                    text(format!(
+                        "Versão anterior: {}",
+                        status
+                            .previous_version
+                            .clone()
+                            .unwrap_or_else(|| "nenhuma".into())
+                    ))
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
+                    text(format!(
+                        "Pacote em uso: {}",
+                        status
+                            .package
+                            .as_ref()
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_default()
+                    ))
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+                ]
+                .spacing(5);
+                if !status.manual {
+                    info = info.push(
+                        text("A pasta do jogo é a configurada na aba Xmem.")
+                            .size(12)
+                            .color(theme::TEXT_MUTED),
+                    );
+                }
+                body = body.push(
+                    container(info)
+                        .padding(16)
+                        .width(Length::Fill)
+                        .style(theme::card),
+                );
+
+                let manual_input = text_input(
+                    "Pasta de uma instalação manual do larp-xmem (opcional)",
+                    &self.larp_manual_input,
+                )
+                .padding(10)
+                .on_input(Message::LarpManualInput);
+                let use_manual = button(text("Usar instalação manual").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let use_manual = if idle {
+                    use_manual.on_press(Message::LarpUseManual)
+                } else {
+                    use_manual
+                };
+                let save_input = text_input(
+                    "Pasta de saves do larp-xmem (opcional)",
+                    &self.larp_save_input,
+                )
+                .padding(10)
+                .on_input(Message::LarpSaveInput);
+                let save_saves = button(text("Salvar pasta de saves").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let save_saves = if idle {
+                    save_saves.on_press(Message::LarpSaveSaveDirectory)
+                } else {
+                    save_saves
+                };
+                body = body.push(
+                    container(
+                        column![
+                            text("Pastas do larp-xmem")
+                                .size(15)
+                                .color(theme::TEXT_PRIMARY),
+                            manual_input,
+                            use_manual,
+                            save_input,
+                            save_saves,
+                        ]
+                        .spacing(8),
+                    )
+                    .padding(16)
+                    .width(Length::Fill)
+                    .style(theme::card),
+                );
+
+                let play = button(text("Jogar (larp-xmem)").size(15))
+                    .padding([12, 18])
+                    .style(theme::play_button);
+                let play = if idle {
+                    play.on_press(Message::PlayLarp)
+                } else {
+                    play
+                };
+                let rollback = button(text("Restaurar versão anterior").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let rollback = if idle && !status.manual && status.previous_version.is_some() {
+                    rollback.on_press(Message::RollbackLarp)
+                } else {
+                    rollback
+                };
+                body = body.push(
+                    container(row![play, rollback].spacing(10))
+                        .padding(16)
+                        .width(Length::Fill)
+                        .style(theme::card),
+                );
+            } else {
+                let install = button(text("Instalar larp-xmem").size(15))
+                    .padding([12, 18])
+                    .style(theme::purple_button);
+                let install = if idle {
+                    install.on_press(Message::InstallLarp)
+                } else {
+                    install
+                };
+                body = body.push(
+                    container(
+                        column![
+                            text("larp-xmem não instalado")
+                                .size(17)
+                                .color(theme::TEXT_PRIMARY),
+                            text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é a configurada na aba Xmem.")
+                                .size(12)
+                                .color(theme::TEXT_MUTED),
+                            install,
+                        ]
+                        .spacing(10),
+                    )
+                    .padding(16)
+                    .width(Length::Fill)
+                    .style(theme::card),
+                );
+            }
+        }
+
+        let mut log_content =
+            column![text("Status e log").size(14).color(theme::TEXT_PRIMARY)].spacing(8);
+        if !self.larp_status_line.is_empty() {
+            log_content = log_content.push(
+                text(&self.larp_status_line)
+                    .size(13)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
+        let log_text = if self.larp_logs.is_empty() {
+            "Os detalhes das operações do larp-xmem aparecem aqui.".to_string()
+        } else {
+            self.larp_logs
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        log_content = log_content.push(text(log_text).size(12).color(theme::TEXT_MUTED));
+        body.push(
+            container(column![log_content].spacing(8))
+                .padding(16)
+                .width(Length::Fill)
+                .style(theme::card),
+        )
+    }
+
+    fn view_confirm_larp_install<'a>(
+        &self,
+        packages: &[String],
+        tools: &[String],
+    ) -> Element<'a, Message> {
+        let confirm = button(text("Autorizar e instalar").size(14))
+            .padding([10, 16])
+            .style(theme::purple_button)
+            .on_press(Message::ConfirmLarpInstall);
+        let cancel = button(text("Cancelar").size(14))
+            .padding([10, 14])
+            .style(theme::secondary_button)
+            .on_press(Message::CancelLarpInstall);
+        let mut content = column![
+            text("O que falta instalar")
+                .size(22)
+                .color(theme::TEXT_PRIMARY),
+            text("O sistema pedirá sua senha (Polkit) para instalar pacotes no host:")
+                .size(14)
+                .color(theme::TEXT_MUTED),
+        ]
+        .spacing(12);
+        if !packages.is_empty() {
+            content = content.push(
+                text("Pacotes do sistema")
+                    .size(15)
+                    .color(theme::TEXT_PRIMARY),
+            );
+            content = content.push(
+                text(packages.join(", "))
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
+        if !tools.is_empty() {
+            content = content.push(text("Ferramentas").size(15).color(theme::TEXT_PRIMARY));
+            content = content.push(text(tools.join(", ")).size(12).color(theme::TEXT_PRIMARY));
+        }
+        content = content.push(row![confirm, cancel].spacing(10));
+        let modal = container(content)
+            .padding(24)
+            .max_width(700)
+            .style(theme::modal_card);
+        container(modal)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::app_root)
+            .into()
     }
 
     fn view_confirm_xmem_install<'a>(
