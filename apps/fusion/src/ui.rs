@@ -9,7 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
-use sen614_ui_kit::{icons, theme};
+use sen614_ui_kit::{icons, music, theme};
 
 use crate::{
     ports::{
@@ -29,6 +29,7 @@ enum Tab {
 }
 
 struct FusionApp {
+    music: music::Music,
     tab: Tab,
     report: Option<Report>,
     error: Option<String>,
@@ -107,6 +108,7 @@ enum Message {
     PlayLarp,
     RollbackLarp,
     UpdateLarp,
+    ToggleMusic,
     OpenSettings,
     CloseSettings,
     Close,
@@ -132,6 +134,7 @@ impl Default for FusionApp {
             .map(|path| path.display().to_string())
             .unwrap_or_default();
         let mut app = Self {
+            music: music::Music::default(),
             tab: Tab::Preflight,
             report: None,
             error: None,
@@ -765,6 +768,10 @@ impl FusionApp {
                 });
                 Task::none()
             }
+            Message::ToggleMusic => {
+                self.music.toggle();
+                Task::none()
+            }
             Message::Close => iced::exit(),
         }
     }
@@ -878,6 +885,24 @@ impl FusionApp {
         .padding([8, 14])
         .style(theme::secondary_button)
         .on_press(Message::OpenSettings);
+        let mute = button(
+            container(icons::icon(if self.music.muted {
+                "speaker-muted"
+            } else {
+                "speaker"
+            }))
+            .center_x(Length::Fill)
+            .center_y(Length::Fill),
+        )
+        .width(44)
+        .height(44)
+        .padding(10)
+        .on_press(Message::ToggleMusic)
+        .style(|theme, status| {
+            let mut style = theme::secondary_button(theme, status);
+            style.border.radius = 22.0.into();
+            style
+        });
         let header = row![
             column![
                 text("Sen614 Fusion").size(28).color(theme::TEXT_PRIMARY),
@@ -887,6 +912,8 @@ impl FusionApp {
             ]
             .spacing(4),
             Space::new().width(Length::Fill),
+            mute,
+            Space::new().width(8),
             badge,
             Space::new().width(8),
             settings_button,
@@ -1719,19 +1746,27 @@ fn detail_card<'a>(title: String, items: &'a [String], item_color: Color) -> Ele
 pub fn run() -> Result<(), String> {
     let _config = crate::settings::load()
         .map_err(|error| format!("Falha ao carregar configuração do Fusion: {error}"))?;
-    iced::application(FusionApp::default, FusionApp::update, FusionApp::view)
-        .title("Sen614 Fusion — Experimental")
-        .theme(Theme::TokyoNight)
-        .subscription(FusionApp::subscription)
-        .window(iced::window::Settings {
-            platform_specific: iced::window::settings::PlatformSpecific {
-                application_id: "sen614-fusion".into(),
-                ..Default::default()
-            },
-            icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),
+    iced::application(
+        || {
+            let mut app = FusionApp::default();
+            app.music.start();
+            app
+        },
+        FusionApp::update,
+        FusionApp::view,
+    )
+    .title("Sen614 Fusion — Experimental")
+    .theme(Theme::TokyoNight)
+    .subscription(FusionApp::subscription)
+    .window(iced::window::Settings {
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: "sen614-fusion".into(),
             ..Default::default()
-        })
-        .window_size((900, 760))
-        .run()
-        .map_err(|error| error.to_string())
+        },
+        icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),
+        ..Default::default()
+    })
+    .window_size((900, 760))
+    .run()
+    .map_err(|error| error.to_string())
 }
