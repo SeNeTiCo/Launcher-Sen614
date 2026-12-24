@@ -101,13 +101,53 @@ impl Music {
             self.muted = true;
         }
     }
-}
 
-impl Drop for Music {
-    fn drop(&mut self) {
+    /// Stops playback and removes the temporary media file before app exit.
+    pub fn shutdown(&mut self) {
         self.pause();
         if let Some(path) = self.media.take() {
             let _ = fs::remove_file(path);
         }
+    }
+}
+
+impl Drop for Music {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_stops_child_and_removes_media() {
+        let path = std::env::temp_dir().join(format!(
+            "sen614-music-test-{}-{}.webm",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::write(&path, b"test").unwrap();
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let child_pid = child.id();
+        let mut music = Music {
+            child: Some(child),
+            media: Some(path.clone()),
+            ..Music::default()
+        };
+        music.shutdown();
+        assert!(music.child.is_none());
+        assert!(!path.exists());
+        assert!(!PathBuf::from(format!("/proc/{child_pid}")).exists());
     }
 }

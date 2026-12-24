@@ -915,7 +915,10 @@ impl FusionApp {
                 self.music.toggle();
                 Task::none()
             }
-            Message::Close => iced::exit(),
+            Message::Close => {
+                self.music.shutdown();
+                iced::exit()
+            }
         }
     }
 
@@ -924,6 +927,7 @@ impl FusionApp {
             iced::time::every(Duration::from_millis(150)).map(|_| Message::Tick),
             input::keyboard_subscription().map(Message::Nav),
             input::gamepad_subscription().map(Message::Nav),
+            iced::window::close_requests().map(|_| Message::Close),
         ])
     }
 
@@ -1277,10 +1281,7 @@ impl FusionApp {
             } else {
                 b
             };
-            row![b, abandoned_lock()]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into()
+            primary_with_lock(b)
         } else {
             let b = button(
                 container(text("Instalar Xmem").size(15))
@@ -1295,10 +1296,7 @@ impl FusionApp {
             } else {
                 b
             };
-            row![b, abandoned_lock()]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into()
+            primary_with_lock(b)
         };
         let mut center = port_center(PortHero {
             cover: self.view_port_cover(idle),
@@ -1491,10 +1489,7 @@ impl FusionApp {
             .padding([14, 18])
             .width(Length::Fixed(360.0))
             .style(theme::purple_button);
-            row![b, abandoned_lock()]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into()
+            primary_with_lock(b)
         } else if installed {
             let b = button(
                 container(text("Jogar (larp-xmem)").size(15))
@@ -1509,10 +1504,7 @@ impl FusionApp {
             } else {
                 b
             };
-            row![b, abandoned_lock()]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into()
+            primary_with_lock(b)
         } else {
             let b = button(
                 container(text("Instalar larp-xmem").size(15))
@@ -1527,10 +1519,7 @@ impl FusionApp {
             } else {
                 b
             };
-            row![b, abandoned_lock()]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into()
+            primary_with_lock(b)
         };
         let mut center = port_center(PortHero {
             cover: self.view_port_cover(idle),
@@ -2024,6 +2013,13 @@ fn centered_or_scroll<'a>(
     }
 }
 
+fn primary_with_lock<'a>(button: iced::widget::Button<'a, Message>) -> Element<'a, Message> {
+    row![Space::new().width(38), button, abandoned_lock(),]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 fn abandoned_lock<'a>() -> Element<'a, Message> {
     let lock = container(icons::icon::<Message>("lock"))
         .padding(10)
@@ -2091,6 +2087,7 @@ pub fn run() -> Result<(), String> {
         icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),
         ..Default::default()
     })
+    .exit_on_close_request(false)
     .window_size((900, 760))
     .run()
     .map_err(|error| error.to_string())

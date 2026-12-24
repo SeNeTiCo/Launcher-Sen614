@@ -492,7 +492,10 @@ impl App {
             Message::RestartUpdate => {
                 if self.update_installed && self.busy.is_none() {
                     match updater::restart() {
-                        Ok(()) => return iced::exit(),
+                        Ok(()) => {
+                            self.music.shutdown();
+                            return iced::exit();
+                        }
                         Err(error) => self.status = format!("Erro ao reiniciar: {error}"),
                     }
                 }
@@ -512,6 +515,7 @@ impl App {
                     self.status = "Aguarde a operação terminar antes de fechar.".into();
                 } else {
                     let _ = self.save();
+                    self.music.shutdown();
                     return iced::exit();
                 }
             }
