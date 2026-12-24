@@ -1,5 +1,6 @@
 use super::{legal::LegalPage, *};
 use crate::core::ports::PortStatus;
+use crate::i18n::{FUSION_PROMPT_OPEN, FUSION_PROMPT_TITLE, FUSION_PROMPT_WARNING};
 use crate::services::updater;
 use iced::{
     Alignment, Element, Font, Length,
@@ -464,7 +465,7 @@ impl App {
     }
 
     fn view_fusion_prompt(&self) -> Element<'_, Message> {
-        let open = button(self.localized_label("play-dark", "Abrir Fusion", 14))
+        let open = button(self.localized_label("play-dark", FUSION_PROMPT_OPEN, 14))
             .padding([10, 16])
             .style(theme::purple_button)
             .on_press(Message::ConfirmOpenFusion);
@@ -473,14 +474,12 @@ impl App {
             .style(theme::secondary_button)
             .on_press(Message::CancelOpenFusion);
         let content = column![
-            self.localized_text("Abrir o Fusion?")
+            self.localized_text(FUSION_PROMPT_TITLE)
                 .size(22)
                 .color(theme::TEXT_PRIMARY),
-            self.localized_text(
-                "O Fusion abre em uma janela separada e contém ports antigos/experimentais. Eles podem exigir dependências extras e não têm garantia de funcionamento. Use por sua conta e risco.",
-            )
-            .size(14)
-            .color(theme::TEXT_MUTED),
+            self.localized_text(FUSION_PROMPT_WARNING)
+                .size(14)
+                .color(theme::TEXT_MUTED),
             row![open, cancel].spacing(10),
         ]
         .spacing(12);

@@ -3,6 +3,12 @@
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::OnceLock};
 
+// Prompt do Fusion compartilhado entre a tabela de tradução e a UI para evitar
+// que o texto exibido fique diferente da chave traduzida.
+pub const FUSION_PROMPT_TITLE: &str = "Abrir o Fusion?";
+pub const FUSION_PROMPT_WARNING: &str = "O Fusion abre em uma janela separada e reúne ports antigos e novos executados pelo modo adaptado do Sen614. Foi testado apenas em uma máquina com Fedora; em outras distros pode não funcionar. Se você usa outra distro, teste e envie seu relato.";
+pub const FUSION_PROMPT_OPEN: &str = "Abrir Fusion";
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
@@ -1434,12 +1440,12 @@ const TRANSLATIONS: &[(&str, &str)] = &[
         "Failed to save the language: {error}",
     ),
     ("Ports experimentais", "Experimental ports"),
-    ("Abrir o Fusion?", "Open Fusion?"),
+    (FUSION_PROMPT_TITLE, "Open Fusion?"),
     (
-        "O Fusion abre em uma janela separada e reúne ports antigos e novos executados pelo modo adaptado do Sen614. Foi testado apenas em uma máquina com Fedora; em outras distros pode não funcionar. Se você usa outra distro, teste e envie seu relato.",
+        FUSION_PROMPT_WARNING,
         "Fusion opens in a separate window and brings together legacy and new ports run through Sen614's adapted mode. It has only been tested on a Fedora machine; it may not work on other distros. If you use another distro, try it and let us know.",
     ),
-    ("Abrir Fusion", "Open Fusion"),
+    (FUSION_PROMPT_OPEN, "Open Fusion"),
     ("Fusion aberto.", "Fusion opened."),
     (
         "Não foi possível abrir o Fusion: {error}",
@@ -1486,6 +1492,27 @@ mod tests {
         assert_eq!(
             Language::English.translate("VICTORY_FSR_4K=performance"),
             "VICTORY_FSR_4K=performance"
+        );
+    }
+
+    #[test]
+    fn fusion_prompt_constants_are_translated_in_english() {
+        assert_eq!(
+            Language::Portuguese.translate(FUSION_PROMPT_TITLE),
+            "Abrir o Fusion?"
+        );
+        assert_eq!(
+            Language::English.translate(FUSION_PROMPT_TITLE),
+            "Open Fusion?"
+        );
+        assert!(
+            Language::English
+                .translate(FUSION_PROMPT_WARNING)
+                .contains("only been tested on a Fedora machine")
+        );
+        assert_eq!(
+            Language::English.translate(FUSION_PROMPT_OPEN),
+            "Open Fusion"
         );
     }
 
