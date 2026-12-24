@@ -92,7 +92,6 @@ enum Message {
     ConfirmXmemInstall,
     CancelXmemInstall,
     PlayXmem,
-    UpdateXmem,
     RollbackXmem,
     XmemConsole(ConsoleProfile),
     LarpManualInput(String),
@@ -107,7 +106,6 @@ enum Message {
     CancelLarpInstall,
     PlayLarp,
     RollbackLarp,
-    UpdateLarp,
     ToggleMusic,
     OpenSettings,
     CloseSettings,
@@ -617,13 +615,6 @@ impl FusionApp {
                 );
                 Task::none()
             }
-            Message::UpdateXmem => {
-                self.start_xmem_task("Atualizando Xmem…", |report, tx| {
-                    let result = xmem::update_from_main(report).map_err(|error| error.to_string());
-                    let _ = tx.send(XmemEvent::Done(result));
-                });
-                Task::none()
-            }
             Message::RollbackXmem => {
                 self.start_xmem_task("Restaurando versão anterior do Xmem…", |report, tx| {
                     let result = xmem::rollback(report).map_err(|error| error.to_string());
@@ -759,13 +750,6 @@ impl FusionApp {
                         let _ = tx.send(LarpEvent::Done(result));
                     },
                 );
-                Task::none()
-            }
-            Message::UpdateLarp => {
-                self.start_larp_task("Atualizando larp-xmem…", |report, tx| {
-                    let result = larp::update(false, report).map_err(|error| error.to_string());
-                    let _ = tx.send(LarpEvent::Done(result));
-                });
                 Task::none()
             }
             Message::ToggleMusic => {
@@ -1192,14 +1176,6 @@ impl FusionApp {
             } else {
                 play
             };
-            let update = button(text("Atualizar pela main").size(13))
-                .padding([10, 14])
-                .style(theme::purple_button);
-            let update = if idle {
-                update.on_press(Message::UpdateXmem)
-            } else {
-                update
-            };
             let rollback = button(text("Restaurar versão anterior").size(13))
                 .padding([10, 14])
                 .style(theme::secondary_button);
@@ -1208,7 +1184,8 @@ impl FusionApp {
             } else {
                 rollback
             };
-            let mut actions = column![row![play, update, rollback].spacing(10)].spacing(6);
+            let mut actions =
+                column![row![play, abandoned_lock(), rollback].spacing(10)].spacing(6);
             if !game_configured {
                 actions = actions.push(
                     text("Abra Configurações no canto superior direito e valide a pasta do jogo para liberar o botão Jogar.")
@@ -1389,7 +1366,7 @@ impl FusionApp {
                 } else {
                     play
                 };
-                let mut actions = column![play].spacing(6);
+                let mut actions = column![row![play, abandoned_lock()].spacing(10)].spacing(6);
                 if !game_configured {
                     actions = actions.push(
                         text("Abra Configurações no canto superior direito e valide a pasta do jogo para liberar o botão Jogar.")
@@ -1441,17 +1418,6 @@ impl FusionApp {
                         use_manual,
                     ]
                     .spacing(8);
-                    if !status.manual {
-                        let update = button(text("Atualizar larp-xmem").size(13))
-                            .padding([10, 14])
-                            .style(theme::secondary_button);
-                        let update = if idle {
-                            update.on_press(Message::UpdateLarp)
-                        } else {
-                            update
-                        };
-                        advanced = advanced.push(update);
-                    }
                     if !status.manual && status.previous_version.is_some() {
                         let rollback = button(text("Restaurar versão anterior").size(13))
                             .padding([10, 14])
@@ -1729,6 +1695,38 @@ impl FusionApp {
             .style(theme::app_root)
             .into()
     }
+}
+
+fn abandoned_lock<'a>() -> Element<'a, Message> {
+    let lock = container(icons::icon::<Message>("lock"))
+        .padding(10)
+        .style(|_theme| container::Style {
+            background: Some(Background::Color(theme::BG_CARD_ALT)),
+            border: Border {
+                color: theme::BORDER_SUBTLE,
+                width: 1.0,
+                radius: 9.0.into(),
+            },
+            ..Default::default()
+        });
+    iced::widget::tooltip(
+        lock,
+        text("Abandonado").size(12).color(theme::TEXT_PRIMARY),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(6)
+    .padding(8)
+    .style(|_theme| container::Style {
+        background: Some(Background::Color(theme::BG_CARD)),
+        text_color: Some(theme::TEXT_PRIMARY),
+        border: Border {
+            color: theme::ACCENT_PURPLE,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..Default::default()
+    })
+    .into()
 }
 
 fn detail_card<'a>(title: String, items: &'a [String], item_color: Color) -> Element<'a, Message> {

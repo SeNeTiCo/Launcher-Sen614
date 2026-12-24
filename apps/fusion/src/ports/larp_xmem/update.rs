@@ -205,7 +205,14 @@ fn backup_saves(
     result
 }
 
+const PORT_ABANDONED: bool = true;
+
 pub fn update(test_channel: bool, progress: &dyn Fn(&str)) -> Result<String> {
+    if PORT_ABANDONED {
+        return Err(LauncherError::Validation(
+            "O larp-xmem foi abandonado e não recebe mais atualizações.".into(),
+        ));
+    }
     let Some((xmem_root, _)) = crate::ports::larp_xmem::install::xmem_context()? else {
         return Err(LauncherError::Validation(
             "Instale ou adote o Xmem antes de atualizar o larp-xmem".into(),
@@ -306,6 +313,12 @@ mod tests {
     use super::*;
 
     const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn update_is_blocked_because_larp_xmem_is_abandoned() {
+        let error = update(false, &|_| {}).unwrap_err().to_string();
+        assert!(error.contains("abandonado"), "{error}");
+    }
 
     #[test]
     fn parses_latest_release_with_verified_asset() {

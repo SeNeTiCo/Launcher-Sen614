@@ -522,7 +522,14 @@ pub fn rollback(progress: &dyn Fn(&str)) -> Result<String> {
     Ok("Xmem restaurado para a versão anterior. Saves e configurações foram preservados.".into())
 }
 
+const PORT_ABANDONED: bool = true;
+
 pub fn update_from_main(progress: &dyn Fn(&str)) -> Result<String> {
+    if PORT_ABANDONED {
+        return Err(LauncherError::Validation(
+            "O Xmem foi abandonado e não recebe mais atualizações.".into(),
+        ));
+    }
     let (status, mut state, active) = installed_context()?;
     let root = status.root.as_ref().unwrap();
     require_idle()?;
@@ -585,6 +592,12 @@ mod tests {
             std::env::temp_dir().join(format!("sen614-xmem-install-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         path
+    }
+
+    #[test]
+    fn update_is_blocked_because_xmem_is_abandoned() {
+        let error = update_from_main(&|_| {}).unwrap_err().to_string();
+        assert!(error.contains("abandonado"), "{error}");
     }
 
     #[test]

@@ -13,7 +13,7 @@ aplica ou foi deliberadamente delegado ao menu do port.
 | Adoção da instalação v1 no lugar | OK | OK | Detectada a raiz v1; status/dry-run reais executados |
 | Instalação nova gerenciada | OK (testes/contrato) / PENDENTE (real) | OK (testes/contrato) / PENDENTE (real) | ZIP, Proton, Git, Rust e setup.sh cobertos por validação/contrato |
 | Verificação de hashes fixos | OK | OK | GE-Proton SHA-512, ZIP/exe SHA-256, artefatos FSR/DLL |
-| Atualização | OK (código/testes) / PENDENTE (manual) | OK (código/testes de descoberta/ordem) / PENDENTE (manual) | Xmem via `main`; larp-xmem via release oficial com `digest` SHA-256 |
+| Atualização | BLOQUEADA (port abandonado) | BLOQUEADA (port abandonado) | Upstream caiu há semanas; botões substituídos por cadeado com tooltip “Abandonado” e funções de update retornam erro |
 | Rollback preservando saves/config | OK (estado/testes) / PENDENTE (manual) | OK (estado/testes) / PENDENTE (manual) | Troca atômica de versão; não apaga dados |
 | Backups de configuração do port | OK (config Fusion separada) | OK (backup do config.toml) | v1 preservado; saves do larp têm cópia antes de update |
 | Saves separados por port | OK | OK | Formatos diferentes; não são compartilhados |

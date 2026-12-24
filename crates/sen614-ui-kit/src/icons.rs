@@ -102,6 +102,12 @@ pub fn icon<'a, Message: 'a>(name: &str) -> Element<'a, Message> {
                     include_bytes!("../assets/icons/stop.svg").as_slice(),
                 ),
             ),
+            (
+                "lock",
+                iced::widget::svg::Handle::from_memory(
+                    include_bytes!("../assets/icons/lock.svg").as_slice(),
+                ),
+            ),
         ])
     });
     svg(handles.get(name).unwrap_or(&handles["library"]).clone())
