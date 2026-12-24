@@ -49,8 +49,8 @@ enum Message {
     LegalLink(LegalLink),
     Language(crate::i18n::Language),
     ToggleMusic,
+    ToggleLog,
     Nav(input::NavAction),
-    SelectPort(usize),
     Install,
     InstallDependencies,
     ConfirmInstall,
@@ -101,6 +101,7 @@ pub struct App {
     deps_supported: bool,
     updates_open: bool,
     fusion_prompt_open: bool,
+    show_log: bool,
     available_update: Option<UpdateInfo>,
     update_installed: bool,
 }
@@ -132,6 +133,7 @@ impl Default for App {
             deps_supported: true,
             updates_open: false,
             fusion_prompt_open: false,
+            show_log: false,
             available_update: None,
             update_installed: false,
         };
@@ -167,6 +169,7 @@ impl App {
     fn select_port(&mut self, index: usize) {
         if self.busy.is_none() && index < self.ports.len() && index != self.selected_port {
             self.selected_port = index;
+            self.show_log = false;
             self.logs.clear();
             self.status.clear();
             self.refresh_status();
@@ -214,6 +217,10 @@ impl App {
                 };
                 return self.update(Message::LegalPage(back));
             }
+            return Task::none();
+        }
+        if self.show_log && action == NavAction::Back {
+            self.show_log = false;
             return Task::none();
         }
         if self.busy.is_some() {
@@ -331,6 +338,9 @@ impl App {
                             }
                             let succeeded = result.is_ok();
                             self.status = result.unwrap_or_else(|e| format!("Erro: {e}"));
+                            if !succeeded {
+                                self.show_log = true;
+                            }
                             if action == Some(Action::UpdateInstall) && succeeded {
                                 self.update_installed = true;
                                 self.available_update = None;
@@ -382,8 +392,8 @@ impl App {
                 }
             }
             Message::ToggleMusic => self.music.toggle(),
+            Message::ToggleLog => self.show_log = !self.show_log,
             Message::Nav(action) => return self.handle_nav(action),
-            Message::SelectPort(index) => self.select_port(index),
             Message::Install => {
                 if self.busy.is_none() && self.confirm_packages.is_none() {
                     self.logs.clear();
@@ -618,5 +628,14 @@ mod tests {
         assert!(app.fusion_prompt_open);
         let _ = app.update(Message::Nav(input::NavAction::Back));
         assert!(!app.fusion_prompt_open);
+    }
+    #[test]
+    fn log_starts_hidden_and_back_closes_it() {
+        let mut app = App::default();
+        assert!(!app.show_log);
+        let _ = app.update(Message::ToggleLog);
+        assert!(app.show_log);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(!app.show_log);
     }
 }

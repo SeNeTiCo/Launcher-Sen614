@@ -178,6 +178,8 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     ("Instalar PengVIn", "Install PengVIn"),
     ("Abrir PengVIn", "Open PengVIn"),
+    ("Instalar {}", "Install {}"),
+    ("Abrir {}", "Open {}"),
     ("Instalado", "Installed"),
     ("Não instalado", "Not installed"),
     (
@@ -534,6 +536,8 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Já dei uma estrela", "I already starred it"),
     ("Depois", "Later"),
     ("Copiar log", "Copy log"),
+    ("Mostrar log", "Show log"),
+    ("Ocultar log", "Hide log"),
     ("Aguardando saída do jogo…", "Waiting for game output…"),
     (
         "Selecionar instalação do xmem",

@@ -6,7 +6,11 @@ use iced::{
     Alignment, Element, Font, Length,
     widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text},
 };
-use sen614_ui_kit::{cover, icons::icon, theme};
+use sen614_ui_kit::{
+    cover,
+    icons::{self, icon},
+    theme,
+};
 
 impl App {
     pub(super) fn view(&self) -> Element<'_, Message> {
@@ -44,9 +48,21 @@ impl App {
         } else {
             experimental
         };
+        let language_menu = pick_list(
+            crate::i18n::Language::ALL,
+            Some(self.config.language),
+            Message::Language,
+        )
+        .font(Font::DEFAULT)
+        .text_size(13)
+        .padding([8, 12])
+        .width(150)
+        .style(theme::language_picker)
+        .menu_style(theme::language_menu);
+        let left_slot = row![mute, Space::new().width(Length::Fill)].width(150);
         let control = container(
             row![
-                mute,
+                left_slot,
                 Space::new().width(Length::Fill),
                 updates,
                 Space::new().width(8),
@@ -54,13 +70,24 @@ impl App {
                 Space::new().width(8),
                 experimental,
                 Space::new().width(Length::Fill),
-                Space::new().width(44),
+                language_menu,
             ]
             .align_y(Alignment::Center),
         )
         .width(Length::Fill)
-        .padding(14);
-        iced::widget::stack![self.view_content(), control].into()
+        .padding([14, 16]);
+        let content = container(self.view_content())
+            .width(Length::Fill)
+            .height(Length::Fill);
+        container(
+            column![control, content]
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(theme::app_root)
+        .into()
     }
 
     fn view_content(&self) -> Element<'_, Message> {
@@ -107,86 +134,49 @@ impl App {
             theme::TEXT_MUTED
         };
 
-        let language_menu = pick_list(
-            crate::i18n::Language::ALL,
-            Some(self.config.language),
-            Message::Language,
-        )
-        .font(Font::DEFAULT)
-        .text_size(13)
-        .padding([8, 12])
-        .width(150)
-        .style(theme::language_picker)
-        .menu_style(theme::language_menu);
-
-        let header = row![
-            column![
-                self.localized_text(format!("BIBLIOTECA  /  {}", info.name.to_uppercase()))
-                    .size(11)
-                    .color(theme::ACCENT_PURPLE),
-                self.localized_text("Sen614")
-                    .size(30)
-                    .color(theme::TEXT_PRIMARY),
-                self.localized_text("Instalador de ports com launchers próprios")
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
+        let cover_width = 315.0;
+        let cover_height = 420.0;
+        let cover: Element<'_, Message> = if self.ports.len() > 1 {
+            row![
+                nav_arrow("chevron-left", input::NavAction::Left, idle),
+                Space::new().width(26),
+                cover::cover_image(Length::Fixed(cover_width), Length::Fixed(cover_height)),
+                Space::new().width(26),
+                nav_arrow("chevron-right", input::NavAction::Right, idle),
             ]
-            .spacing(7),
-            Space::new().width(Length::Fill),
-            language_menu,
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            cover::cover_image(Length::Fixed(cover_width), Length::Fixed(cover_height))
+        };
+
+        let mut info_col = column![
+            self.localized_text(info.name)
+                .size(30)
+                .color(theme::TEXT_PRIMARY),
+            self.localized_text(status_label)
+                .size(14)
+                .color(status_color),
         ]
-        .align_y(Alignment::Center);
-
-        let port_card = container(
-            column![
-                row![
-                    self.localized_text(info.name)
-                        .size(22)
-                        .color(theme::TEXT_PRIMARY),
-                    Space::new().width(Length::Fill),
-                    self.localized_text(status_label)
-                        .size(12)
-                        .color(status_color),
-                ]
-                .align_y(Alignment::Center),
-                self.localized_text(info.version)
+        .spacing(4)
+        .align_x(Alignment::Center);
+        if installed && has_missing {
+            info_col = info_col.push(
+                self.localized_text(format!("Faltam: {}", missing.join(", ")))
                     .size(12)
                     .color(theme::TEXT_MUTED),
-                self.localized_text(info.description)
-                    .size(14)
-                    .color(theme::TEXT_PRIMARY),
-                self.localized_text(
-                    "O Sen614 baixa as dependências e instala a versão original. Build, atualizações, saves, gráficos e execução ficam com o launcher do próprio port.",
-                )
-                .size(12)
-                .color(theme::TEXT_MUTED),
-                if installed && has_missing {
-                    Element::from(
-                        self.localized_text(format!("Faltam: {}", missing.join(", ")))
-                            .size(13)
-                            .color(theme::TEXT_PRIMARY),
-                    )
-                } else if installed && !self.deps_supported {
-                    Element::from(
-                        self.localized_text(
-                            "Não foi possível verificar as dependências nesta distro.",
-                        )
-                        .size(13)
-                        .color(theme::TEXT_MUTED),
-                    )
-                } else {
-                    Element::from(Space::new().height(Length::Shrink))
-                },
-            ]
-            .spacing(10),
-        )
-        .padding(18)
-        .width(Length::Fill)
-        .style(theme::card);
+            );
+        } else if installed && !self.deps_supported {
+            info_col = info_col.push(
+                self.localized_text("Não foi possível verificar as dependências nesta distro.")
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
+            );
+        }
 
         let install_btn = {
             let b = button(
-                container(self.localized_label("download", "Instalar PengVIn", 16))
+                container(self.localized_label("download", format!("Instalar {}", info.name), 16))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -201,7 +191,7 @@ impl App {
         };
         let open_btn = {
             let b = button(
-                container(self.localized_label("play-dark", "Abrir PengVIn", 17))
+                container(self.localized_label("play-dark", format!("Abrir {}", info.name), 17))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -214,23 +204,21 @@ impl App {
                 b
             }
         };
-
-        let deps_btn = {
+        let secondary_btn = if has_missing {
             let b = button(
-                container(self.localized_label("download", "Instalar dependências faltantes", 16))
+                container(self.localized_label("download", "Instalar dependências faltantes", 14))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
-            .padding([14, 18])
+            .padding([11, 16])
             .width(Length::Fill)
             .style(theme::purple_button);
             if idle {
-                b.on_press(Message::InstallDependencies)
+                Element::from(b.on_press(Message::InstallDependencies))
             } else {
-                b
+                Element::from(b)
             }
-        };
-        let verify_btn = {
+        } else {
             let b = button(
                 container(self.localized_label("refresh", "Verificar dependências", 13))
                     .width(Length::Fill)
@@ -240,18 +228,32 @@ impl App {
             .width(Length::Fill)
             .style(theme::secondary_button);
             if idle {
-                b.on_press(Message::InstallDependencies)
+                Element::from(b.on_press(Message::InstallDependencies))
             } else {
-                b
+                Element::from(b)
             }
         };
-        let actions: Element<'_, Message> = if !installed {
-            Element::from(install_btn)
-        } else if has_missing {
-            Element::from(row![Element::from(deps_btn), Element::from(open_btn)].spacing(10))
+        let mut action_col = column![].spacing(8).width(Length::Fill);
+        if installed {
+            action_col = action_col.push(open_btn).push(secondary_btn);
         } else {
-            Element::from(column![open_btn, verify_btn].spacing(8))
-        };
+            action_col = action_col.push(install_btn);
+        }
+        let actions = container(action_col).width(Length::Fixed(360.0));
+
+        let log_visible = self.show_log || self.busy.is_some();
+        let log_toggle = button(self.localized_label(
+            "terminal",
+            if self.show_log {
+                "Ocultar log"
+            } else {
+                "Mostrar log"
+            },
+            12,
+        ))
+        .padding([8, 14])
+        .style(theme::secondary_button)
+        .on_press(Message::ToggleLog);
 
         let log_text = if self.logs.is_empty() {
             if self.status.is_empty() {
@@ -286,98 +288,48 @@ impl App {
                         .size(12)
                         .color(theme::TEXT_PRIMARY),
                 )
-                .height(Length::Fixed(240.0))
+                .height(Length::Fixed(220.0))
                 .width(Length::Fill),
             ]
             .spacing(8),
         )
         .padding(14)
-        .width(Length::Fill)
+        .width(Length::Fixed(620.0))
         .style(theme::terminal_box);
 
-        let main = column![header, port_card, actions, log_box]
-            .spacing(16)
+        let mut center = column![cover]
+            .spacing(10)
+            .align_x(Alignment::Center)
             .width(Length::Fill);
-
-        let sidebar = self.view_sidebar();
-        let body = row![sidebar, container(main).padding(20).width(Length::Fill)]
-            .spacing(16)
-            .height(Length::Fill);
-
-        container(body)
-            .padding(16)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(theme::app_root)
-            .into()
-    }
-
-    fn view_sidebar(&self) -> Element<'_, Message> {
-        let mut cards = column![].spacing(12);
-        for (index, port) in self.ports.iter().enumerate() {
-            let info = port.info();
-            let selected = index == self.selected_port;
-            let card = button(
-                column![
-                    cover::cover_image(Length::Fill, Length::Fixed(320.0)),
-                    column![
-                        row![
-                            self.localized_text(info.name)
-                                .size(15)
-                                .color(theme::TEXT_PRIMARY),
-                            Space::new().width(Length::Fill),
-                            self.localized_text(if selected { "Selecionado" } else { "" })
-                                .size(10)
-                                .color(theme::ACCENT_LIME),
-                        ]
-                        .align_y(Alignment::Center),
-                        self.localized_text(info.version)
-                            .size(11)
-                            .color(theme::TEXT_MUTED),
-                    ]
-                    .spacing(3)
-                    .padding([6, 4])
-                    .width(Length::Fill),
-                ]
-                .spacing(2)
-                .width(Length::Fill),
-            )
-            .padding(6)
-            .width(Length::Fill)
-            .style(theme::cover_card(selected));
-            let card = if self.busy.is_none() {
-                card.on_press(Message::SelectPort(index))
-            } else {
-                card
-            };
-            cards = cards.push(card);
+        if self.ports.len() > 1 {
+            center = center.push(
+                self.localized_text(format!("{} / {}", self.selected_port + 1, self.ports.len()))
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+            );
         }
-        container(
-            column![
-                row![
-                    icon("library"),
-                    self.localized_text("Seus ports")
-                        .size(14)
-                        .color(theme::TEXT_PRIMARY),
-                ]
-                .spacing(9)
-                .align_y(Alignment::Center),
-                scrollable(cards).height(Length::Fill),
-                self.localized_text("Use setas, mouse ou controle para escolher.")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-                self.localized_text("Enter ou A abre ou instala o port.")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-            ]
-            .spacing(6)
-            .height(Length::Fill),
-        )
-        .padding(14)
-        .width(280)
-        .height(Length::Fill)
-        .style(theme::sidebar)
-        .into()
+        center = center.push(info_col).push(actions).push(log_toggle);
+        if log_visible {
+            center = center.push(log_box);
+        }
+
+        if log_visible {
+            container(scrollable(center).width(Length::Fill).height(Length::Fill))
+                .padding([12, 24])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(theme::app_root)
+                .into()
+        } else {
+            container(center)
+                .padding([10, 24])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .style(theme::app_root)
+                .into()
+        }
     }
 
     fn view_updates(&self) -> Element<'_, Message> {
@@ -565,5 +517,30 @@ impl App {
             .center_y(Length::Fill)
             .style(theme::app_root)
             .into()
+    }
+}
+
+fn nav_arrow<'a>(
+    name: &'static str,
+    action: input::NavAction,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let button = button(
+        container(icons::icon_sized::<Message>(name, 26.0))
+            .center_x(Length::Fill)
+            .center_y(Length::Fill),
+    )
+    .width(52)
+    .height(52)
+    .padding(10)
+    .style(|theme, status| {
+        let mut style = theme::secondary_button(theme, status);
+        style.border.radius = 26.0.into();
+        style
+    });
+    if enabled {
+        button.on_press(Message::Nav(action)).into()
+    } else {
+        button.into()
     }
 }

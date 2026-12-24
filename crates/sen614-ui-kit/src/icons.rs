@@ -112,6 +112,18 @@ pub fn icon_sized<'a, Message: 'a>(name: &str, size: f32) -> Element<'a, Message
                     include_bytes!("../assets/icons/lock.svg").as_slice(),
                 ),
             ),
+            (
+                "chevron-left",
+                iced::widget::svg::Handle::from_memory(
+                    include_bytes!("../assets/icons/chevron-left.svg").as_slice(),
+                ),
+            ),
+            (
+                "chevron-right",
+                iced::widget::svg::Handle::from_memory(
+                    include_bytes!("../assets/icons/chevron-right.svg").as_slice(),
+                ),
+            ),
         ])
     });
     svg(handles.get(name).unwrap_or(&handles["library"]).clone())
