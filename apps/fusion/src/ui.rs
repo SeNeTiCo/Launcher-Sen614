@@ -13,7 +13,7 @@ use sen614_ui_kit::{cover, icons, input, music, theme, transition};
 
 use crate::{
     ports::{
-        ConsoleProfile, larp_xmem as larp,
+        ConsoleProfile, larp_more_better as lmb, larp_xmem as larp,
         xmem::{self, RunMode, StatusInfo, XmemConfig},
     },
     preflight::{self, Check, Report, ReportStatus},
@@ -26,13 +26,14 @@ enum Tab {
     Preflight,
     Xmem,
     LarpXmem,
+    LarpMoreBetter,
 }
 
 impl Tab {
-    const PORTS: [Self; 2] = [Self::Xmem, Self::LarpXmem];
+    const PORTS: [Self; 3] = [Self::Xmem, Self::LarpXmem, Self::LarpMoreBetter];
 
     fn is_port(self) -> bool {
-        matches!(self, Self::Xmem | Self::LarpXmem)
+        matches!(self, Self::Xmem | Self::LarpXmem | Self::LarpMoreBetter)
     }
 
     fn step(self, action: input::NavAction) -> Self {
@@ -87,6 +88,16 @@ struct FusionApp {
     larp_logs: VecDeque<String>,
     larp_rx: Option<Receiver<LarpEvent>>,
     larp_confirm: Option<(Vec<String>, Vec<String>)>,
+    lmb_status: Option<lmb::StatusInfo>,
+    lmb_manual_input: String,
+    lmb_save_input: String,
+    lmb_console: ConsoleProfile,
+    lmb_advanced: bool,
+    lmb_busy: bool,
+    lmb_status_line: String,
+    lmb_logs: VecDeque<String>,
+    lmb_rx: Option<Receiver<LmbEvent>>,
+    lmb_confirm: Option<(Vec<String>, Vec<String>)>,
 }
 
 enum XmemEvent {
@@ -99,6 +110,15 @@ enum XmemEvent {
 }
 
 enum LarpEvent {
+    Line(String),
+    NeedConfirm {
+        packages: Vec<String>,
+        tools: Vec<String>,
+    },
+    Done(Result<String, String>),
+}
+
+enum LmbEvent {
     Line(String),
     NeedConfirm {
         packages: Vec<String>,
@@ -139,6 +159,18 @@ enum Message {
     CancelLarpInstall,
     PlayLarp,
     RollbackLarp,
+    LmbManualInput(String),
+    LmbSaveInput(String),
+    LmbConsole(ConsoleProfile),
+    LmbUseManual,
+    LmbSaveSaveDirectory,
+    LmbClearSave,
+    ToggleLmbAdvanced,
+    InstallLmb,
+    ConfirmLmbInstall,
+    CancelLmbInstall,
+    PlayLmb,
+    RollbackLmb,
     ToggleMusic,
     OpenSettings,
     CloseSettings,
@@ -201,8 +233,19 @@ impl Default for FusionApp {
             larp_logs: VecDeque::new(),
             larp_rx: None,
             larp_confirm: None,
+            lmb_status: lmb::status().ok(),
+            lmb_manual_input: String::new(),
+            lmb_save_input: String::new(),
+            lmb_console: ConsoleProfile::SeriesX,
+            lmb_advanced: false,
+            lmb_busy: false,
+            lmb_status_line: String::new(),
+            lmb_logs: VecDeque::new(),
+            lmb_rx: None,
+            lmb_confirm: None,
         };
         app.refresh_larp();
+        app.refresh_lmb();
         app.start_preflight();
         app
     }
@@ -239,12 +282,15 @@ impl FusionApp {
             self.config_open = false;
             self.log_open = false;
             self.larp_advanced = false;
+            self.lmb_advanced = false;
         }
         self.tab = tab;
         if tab == Tab::Xmem {
             self.refresh_xmem();
         } else if tab == Tab::LarpXmem {
             self.refresh_larp();
+        } else if tab == Tab::LarpMoreBetter {
+            self.refresh_lmb();
         }
     }
 
@@ -264,6 +310,13 @@ impl FusionApp {
             return match action {
                 NavAction::Back => self.update(Message::CancelLarpInstall),
                 NavAction::Confirm => self.update(Message::ConfirmLarpInstall),
+                _ => Task::none(),
+            };
+        }
+        if self.lmb_confirm.is_some() {
+            return match action {
+                NavAction::Back => self.update(Message::CancelLmbInstall),
+                NavAction::Confirm => self.update(Message::ConfirmLmbInstall),
                 _ => Task::none(),
             };
         }
@@ -356,6 +409,28 @@ impl FusionApp {
                     }
                 } else {
                     self.update(Message::InstallLarp)
+                }
+            }
+            Tab::LarpMoreBetter => {
+                if self.lmb_busy {
+                    return Task::none();
+                }
+                let Some(status) = &self.lmb_status else {
+                    return Task::none();
+                };
+                let installed = status.installed;
+                let xmem_available = status.xmem_available();
+                if !xmem_available {
+                    return Task::none();
+                }
+                if installed {
+                    if self.game_directory.is_some() {
+                        self.update(Message::PlayLmb)
+                    } else {
+                        Task::none()
+                    }
+                } else {
+                    self.update(Message::InstallLmb)
                 }
             }
         }
@@ -564,6 +639,99 @@ impl FusionApp {
         );
     }
 
+    fn refresh_lmb(&mut self) {
+        match lmb::status() {
+            Ok(status) => {
+                let home = lmb::home(&crate::paths::data_root());
+                if let Ok(config) = lmb::contract::load_configuration(&home) {
+                    self.lmb_manual_input = config
+                        .directory
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default();
+                    self.lmb_save_input = config
+                        .save_directory
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default();
+                    self.lmb_console = config.console;
+                }
+                self.lmb_status = Some(status);
+            }
+            Err(error) => {
+                self.lmb_status_line = format!("Erro ao consultar larp-more-better: {error}");
+            }
+        }
+    }
+
+    fn push_lmb_log(&mut self, line: String) {
+        for part in line.lines() {
+            if self.lmb_logs.len() >= MAX_LOG_LINES {
+                self.lmb_logs.pop_front();
+            }
+            self.lmb_logs.push_back(part.chars().take(500).collect());
+        }
+    }
+
+    fn start_lmb_task<F>(&mut self, busy_label: &str, job: F)
+    where
+        F: FnOnce(&dyn Fn(&str), &mpsc::Sender<LmbEvent>) + Send + 'static,
+    {
+        if self.lmb_busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.lmb_rx = Some(rx);
+        self.lmb_busy = true;
+        self.lmb_status_line = busy_label.to_string();
+        self.lmb_logs.clear();
+        std::thread::spawn(move || {
+            let report = |line: &str| {
+                let _ = tx.send(LmbEvent::Line(line.to_string()));
+            };
+            job(&report, &tx);
+        });
+    }
+
+    fn start_lmb_install(&mut self, authorized: bool) {
+        self.start_lmb_task(
+            if authorized {
+                "Instalando larp-more-better…"
+            } else {
+                "Verificando dependências do larp-more-better…"
+            },
+            move |report, tx| {
+                if authorized {
+                    let result = lmb::install(true, report).map_err(|error| error.to_string());
+                    let _ = tx.send(LmbEvent::Done(result));
+                    return;
+                }
+                match lmb::dependency_plan() {
+                    Ok(plan) if !plan.supported => {
+                        let _ = tx.send(LmbEvent::Done(Err(
+                            "Distro não suportada para instalação automática de pacotes.".into(),
+                        )));
+                    }
+                    Ok(plan)
+                        if !plan.missing_packages.is_empty() || !plan.missing_tools.is_empty() =>
+                    {
+                        let _ = tx.send(LmbEvent::NeedConfirm {
+                            packages: plan.missing_packages,
+                            tools: plan.missing_tools,
+                        });
+                    }
+                    Ok(_) => {
+                        let result = lmb::install(false, report).map_err(|error| error.to_string());
+                        let _ = tx.send(LmbEvent::Done(result));
+                    }
+                    Err(error) => {
+                        let _ = tx.send(LmbEvent::Done(Err(error.to_string())));
+                    }
+                }
+            },
+        );
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => {
@@ -588,6 +756,7 @@ impl FusionApp {
                             self.game_directory = crate::settings::game_directory().ok().flatten();
                             self.refresh_xmem();
                             self.refresh_larp();
+                            self.refresh_lmb();
                         }
                         Err(error) => {
                             self.settings_status = format!("Erro: {error}");
@@ -629,6 +798,7 @@ impl FusionApp {
                             }
                             self.refresh_xmem();
                             self.refresh_larp();
+                            self.refresh_lmb();
                         }
                     }
                 }
@@ -666,6 +836,44 @@ impl FusionApp {
                                 }
                             }
                             self.refresh_larp();
+                            self.refresh_lmb();
+                        }
+                    }
+                }
+                let mut lmb_events = Vec::new();
+                if let Some(rx) = &self.lmb_rx {
+                    while let Ok(event) = rx.try_recv() {
+                        lmb_events.push(event);
+                    }
+                }
+                for event in lmb_events {
+                    match event {
+                        LmbEvent::Line(line) => {
+                            self.lmb_status_line = line.clone();
+                            self.push_lmb_log(line);
+                        }
+                        LmbEvent::NeedConfirm { packages, tools } => {
+                            self.lmb_rx = None;
+                            self.lmb_busy = false;
+                            self.lmb_status_line =
+                                "Autorize a instalação dos pacotes necessários.".into();
+                            self.lmb_confirm = Some((packages, tools));
+                        }
+                        LmbEvent::Done(result) => {
+                            self.lmb_rx = None;
+                            self.lmb_busy = false;
+                            match result {
+                                Ok(message) => {
+                                    self.lmb_status_line = message.clone();
+                                    self.push_lmb_log(message);
+                                }
+                                Err(error) => {
+                                    self.log_open = true;
+                                    self.lmb_status_line = format!("Erro: {error}");
+                                    self.push_lmb_log(format!("Erro: {error}"));
+                                }
+                            }
+                            self.refresh_lmb();
                         }
                     }
                 }
@@ -763,7 +971,10 @@ impl FusionApp {
                 Task::none()
             }
             Message::OpenSettings => {
-                if self.xmem_confirm.is_none() && self.larp_confirm.is_none() {
+                if self.xmem_confirm.is_none()
+                    && self.larp_confirm.is_none()
+                    && self.lmb_confirm.is_none()
+                {
                     self.settings_open = true;
                     self.settings_status.clear();
                 }
@@ -943,6 +1154,129 @@ impl FusionApp {
                 );
                 Task::none()
             }
+            Message::LmbManualInput(value) => {
+                self.lmb_manual_input = value;
+                Task::none()
+            }
+            Message::LmbSaveInput(value) => {
+                self.lmb_save_input = value;
+                Task::none()
+            }
+            Message::LmbUseManual => {
+                let input = self.lmb_manual_input.trim().to_string();
+                if input.is_empty() {
+                    self.lmb_status_line = "Informe a pasta que contém o bin/larp.exe.".into();
+                    return Task::none();
+                }
+                self.start_lmb_task(
+                    "Validando instalação manual do larp-more-better…",
+                    move |_r, tx| {
+                        let result = lmb::select_manual(Path::new(&input))
+                            .map(|package| {
+                                format!("Instalação manual selecionada: {}", package.display())
+                            })
+                            .map_err(|error| error.to_string());
+                        let _ = tx.send(LmbEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
+            Message::LmbSaveSaveDirectory => {
+                let input = self.lmb_save_input.trim().to_string();
+                if input.is_empty() {
+                    self.lmb_status_line =
+                        "Informe uma pasta de saves ou use “Usar padrão”.".into();
+                    return Task::none();
+                }
+                self.start_lmb_task(
+                    "Validando pasta de saves do larp-more-better…",
+                    move |_r, tx| {
+                        let result = lmb::select_save(Path::new(&input))
+                            .map(|path| {
+                                format!(
+                                    "Pasta de saves do larp-more-better salva: {}",
+                                    path.display()
+                                )
+                            })
+                            .map_err(|error| error.to_string());
+                        let _ = tx.send(LmbEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
+            Message::LmbClearSave => {
+                self.start_lmb_task(
+                    "Restaurando saves padrão do larp-more-better…",
+                    |_r, tx| {
+                        let result = lmb::clear_save()
+                            .map(|_| "Saves do larp-more-better voltaram ao padrão.".to_string())
+                            .map_err(|error| error.to_string());
+                        let _ = tx.send(LmbEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
+            Message::ToggleLmbAdvanced => {
+                self.lmb_advanced = !self.lmb_advanced;
+                Task::none()
+            }
+            Message::LmbConsole(profile) => {
+                if !self.lmb_busy {
+                    match lmb::set_console(profile) {
+                        Ok(_) => {
+                            self.lmb_console = profile;
+                            self.lmb_status_line =
+                                format!("Perfil do console salvo: {}.", profile.label());
+                        }
+                        Err(error) => {
+                            self.lmb_status_line =
+                                format!("Não foi possível salvar o perfil: {error}");
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Message::InstallLmb => {
+                self.start_lmb_install(false);
+                Task::none()
+            }
+            Message::ConfirmLmbInstall => {
+                self.lmb_confirm = None;
+                self.start_lmb_install(true);
+                Task::none()
+            }
+            Message::CancelLmbInstall => {
+                self.lmb_confirm = None;
+                self.lmb_status_line = "Instalação do larp-more-better cancelada.".into();
+                Task::none()
+            }
+            Message::PlayLmb => {
+                self.start_lmb_task(
+                    "larp-more-better em execução (o Fusion aguarda o término)…",
+                    |report, tx| {
+                        let result = match lmb::launch(report) {
+                            Ok(outcome) => Ok(format!(
+                                "larp-more-better terminou (sucesso={}). Log: {}",
+                                outcome.success,
+                                outcome.log.display()
+                            )),
+                            Err(error) => Err(error.to_string()),
+                        };
+                        let _ = tx.send(LmbEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
+            Message::RollbackLmb => {
+                self.start_lmb_task(
+                    "Restaurando versão anterior do larp-more-better…",
+                    |report, tx| {
+                        let result = lmb::rollback(report).map_err(|error| error.to_string());
+                        let _ = tx.send(LmbEvent::Done(result));
+                    },
+                );
+                Task::none()
+            }
             Message::ToggleMusic => {
                 if self.music_enabled {
                     self.music.toggle();
@@ -978,6 +1312,9 @@ impl FusionApp {
         if let Some((packages, tools)) = &self.larp_confirm {
             return self.view_confirm_larp_install(packages, tools);
         }
+        if let Some((packages, tools)) = &self.lmb_confirm {
+            return self.view_confirm_lmb_install(packages, tools);
+        }
         if self.settings_open {
             return self.view_settings();
         }
@@ -986,6 +1323,7 @@ impl FusionApp {
             Tab::Preflight => self.view_preflight_page(),
             Tab::Xmem => self.view_xmem(),
             Tab::LarpXmem => self.view_larp(),
+            Tab::LarpMoreBetter => self.view_lmb(),
         };
         container(
             column![controls, content]
@@ -1824,6 +2162,341 @@ impl FusionApp {
             .into()
     }
 
+    fn view_lmb(&self) -> Element<'_, Message> {
+        let idle = !self.lmb_busy;
+        let game_configured = self.game_directory.is_some();
+        let (xmem_available, installed) = self
+            .lmb_status
+            .as_ref()
+            .map(|status| (status.xmem_available(), status.installed))
+            .unwrap_or((false, false));
+        let (status_label, status_color) = if self.lmb_busy {
+            ("Trabalhando…", theme::ACCENT_PURPLE)
+        } else if !xmem_available {
+            ("Xmem ausente", theme::TEXT_MUTED)
+        } else if installed {
+            ("Pronto", theme::ACCENT_LIME)
+        } else {
+            ("Não instalado", theme::TEXT_MUTED)
+        };
+        let note = if !xmem_available {
+            Some("Instale ou adote o Xmem primeiro.")
+        } else if installed && !game_configured {
+            Some("Configure a pasta do jogo em Configurações para liberar o botão Jogar.")
+        } else {
+            None
+        };
+        let primary = if !xmem_available {
+            let b = button(
+                container(text("Instalar larp-more-better").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::purple_button);
+            Element::from(b)
+        } else if installed {
+            let b = button(
+                container(text("Jogar (larp-more-better)").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::play_button);
+            let b = if idle && game_configured {
+                b.on_press(Message::PlayLmb)
+            } else {
+                b
+            };
+            Element::from(b)
+        } else {
+            let b = button(
+                container(text("Instalar larp-more-better").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::purple_button);
+            let b = if idle {
+                b.on_press(Message::InstallLmb)
+            } else {
+                b
+            };
+            Element::from(b)
+        };
+        let frame = self.transition.frame();
+        let mut center = port_center(PortHero {
+            cover: self.view_port_cover(idle, frame),
+            name: "larp-more-better",
+            status: status_label,
+            status_color,
+            note,
+            detail_alpha: frame.detail_alpha(),
+            primary,
+            configure: self.config_toggle("larp-more-better"),
+            log_toggle: self.log_toggle(),
+        });
+        if self.config_open {
+            center = center.push(self.view_lmb_config());
+        }
+        let expanded = self.config_open || self.log_open || self.lmb_busy;
+        if self.log_open || self.lmb_busy {
+            center = center.push(self.view_lmb_log());
+        }
+        centered_or_scroll(center, expanded)
+    }
+
+    fn view_lmb_config(&self) -> Element<'_, Message> {
+        let idle = !self.lmb_busy;
+        let mut config = column![
+            text("Configuração do larp-more-better")
+                .size(15)
+                .color(theme::TEXT_PRIMARY)
+        ]
+        .spacing(8);
+        if let Some(status) = &self.lmb_status {
+            if !status.xmem_available() {
+                config = config.push(
+                    text("Instale ou adote o Xmem primeiro. O larp-more-better reutiliza o runtime e os componentes gráficos do Xmem.")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                );
+            } else {
+                if status.installed {
+                    let source_text = if status.manual {
+                        "Usando uma instalação manual do larp-more-better."
+                    } else {
+                        "Usando a instalação do Fusion."
+                    };
+                    config = config
+                        .push(text(source_text).size(12).color(theme::TEXT_MUTED))
+                        .push(text(self.game_path_text()).size(11).color(theme::TEXT_MUTED))
+                        .push(
+                            text(
+                                "Resolução, qualidade, gráficos e ajustes continuam no menu F10 do próprio larp-more-better.",
+                            )
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        );
+                    let save_input = text_input(
+                        "Automático (padrão do larp-more-better)",
+                        &self.lmb_save_input,
+                    )
+                    .padding(10)
+                    .on_input(Message::LmbSaveInput);
+                    let save_saves = button(text("Salvar").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let save_saves = if idle && !self.lmb_save_input.trim().is_empty() {
+                        save_saves.on_press(Message::LmbSaveSaveDirectory)
+                    } else {
+                        save_saves
+                    };
+                    let clear_saves = button(text("Usar padrão").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let clear_saves = if idle {
+                        clear_saves.on_press(Message::LmbClearSave)
+                    } else {
+                        clear_saves
+                    };
+                    let console = pick_list(
+                        ConsoleProfile::ALL,
+                        Some(self.lmb_console),
+                        Message::LmbConsole,
+                    )
+                    .font(Font::DEFAULT)
+                    .text_size(13)
+                    .padding([8, 12])
+                    .width(170)
+                    .style(theme::language_picker)
+                    .menu_style(theme::language_menu);
+                    config = config
+                        .push(
+                            text("Pasta de saves (opcional)")
+                                .size(13)
+                                .color(theme::TEXT_PRIMARY),
+                        )
+                        .push(save_input)
+                        .push(row![save_saves, clear_saves].spacing(8))
+                        .push(
+                            row![
+                                column![
+                                    text("Perfil do console")
+                                        .size(14)
+                                        .color(theme::TEXT_PRIMARY),
+                                    text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
+                                        .size(11)
+                                        .color(theme::TEXT_MUTED),
+                                ]
+                                .spacing(3)
+                                .width(Length::Fill),
+                                console,
+                            ]
+                            .spacing(12)
+                            .align_y(Alignment::Center),
+                        );
+                } else {
+                    config = config.push(
+                        text("O pacote oficial v0.8.1 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
+                            .size(12)
+                            .color(theme::TEXT_MUTED),
+                    );
+                }
+                let advanced_toggle = button(
+                    text(if self.lmb_advanced {
+                        "▾ Opções avançadas"
+                    } else {
+                        "▸ Opções avançadas"
+                    })
+                    .size(13),
+                )
+                .padding([8, 12])
+                .style(theme::secondary_button)
+                .on_press(Message::ToggleLmbAdvanced);
+                config = config.push(advanced_toggle);
+                if self.lmb_advanced {
+                    let manual_input = text_input(
+                        "Pasta extraída do larp-more-better (contém bin/larp.exe)",
+                        &self.lmb_manual_input,
+                    )
+                    .padding(10)
+                    .on_input(Message::LmbManualInput);
+                    let use_manual = button(text("Usar esta instalação").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let use_manual = if idle && !self.lmb_manual_input.trim().is_empty() {
+                        use_manual.on_press(Message::LmbUseManual)
+                    } else {
+                        use_manual
+                    };
+                    config = config
+                        .push(
+                            text("Outra instalação do larp-more-better (avançado)")
+                                .size(14)
+                                .color(theme::TEXT_PRIMARY),
+                        )
+                        .push(
+                            text(
+                                "Selecione uma pasta oficial v0.8.1 já extraída, contendo bin/larp.exe. Nada é movido ou alterado nela.",
+                            )
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        )
+                        .push(manual_input)
+                        .push(use_manual);
+                    if status.installed && !status.manual && status.previous_version.is_some() {
+                        let rollback = button(text("Restaurar versão anterior").size(13))
+                            .padding([10, 14])
+                            .style(theme::secondary_button);
+                        let rollback = if idle {
+                            rollback.on_press(Message::RollbackLmb)
+                        } else {
+                            rollback
+                        };
+                        config = config.push(rollback);
+                    }
+                    if status.installed {
+                        let port_home = lmb::home(&crate::paths::data_root());
+                        let logs = crate::paths::data_root()
+                            .join("logs")
+                            .join(lmb::contract::PORT_ID);
+                        config = config
+                            .push(
+                                text("Detalhes técnicos")
+                                    .size(14)
+                                    .color(theme::TEXT_PRIMARY),
+                            )
+                            .push(
+                                text(format!(
+                                    "Versão ativa: {} | Versão anterior: {}",
+                                    status.active_version.clone().unwrap_or_default(),
+                                    status
+                                        .previous_version
+                                        .clone()
+                                        .unwrap_or_else(|| "nenhuma".into())
+                                ))
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                            )
+                            .push(
+                                text(format!(
+                                    "Pacote: {}",
+                                    status
+                                        .package
+                                        .as_ref()
+                                        .map(|path| path.display().to_string())
+                                        .unwrap_or_default()
+                                ))
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                            )
+                            .push(
+                                text(format!(
+                                    "Configuração: {}",
+                                    port_home.join("state/lmb.toml").display()
+                                ))
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                            )
+                            .push(
+                                text(format!("Logs: {}", logs.display()))
+                                    .size(11)
+                                    .color(theme::TEXT_MUTED),
+                            );
+                    }
+                }
+            }
+        } else {
+            config = config.push(
+                text("Não foi possível consultar o estado do larp-more-better.")
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
+            );
+        }
+        container(config)
+            .padding(16)
+            .width(Length::Fixed(620.0))
+            .style(theme::card)
+            .into()
+    }
+
+    fn view_lmb_log(&self) -> Element<'_, Message> {
+        let status_text = if !self.lmb_status_line.is_empty() {
+            self.lmb_status_line.clone()
+        } else if self.game_directory.is_some() {
+            "Tudo certo. Clique em Jogar para iniciar.".to_string()
+        } else {
+            "Configure a pasta do jogo em Configurações para liberar o botão Jogar.".to_string()
+        };
+        let log_text = if self.lmb_logs.is_empty() {
+            "Os detalhes das operações do larp-more-better aparecem aqui.".to_string()
+        } else {
+            self.lmb_logs.iter().cloned().collect::<Vec<_>>().join("\n")
+        };
+        let log_content = column![
+            text("Status e log").size(14).color(theme::TEXT_PRIMARY),
+            text(status_text).size(13).color(theme::TEXT_PRIMARY),
+            scrollable(
+                text(log_text)
+                    .font(Font::MONOSPACE)
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            )
+            .height(Length::Fixed(200.0))
+            .width(Length::Fill),
+        ]
+        .spacing(8);
+        container(log_content)
+            .padding(14)
+            .width(Length::Fixed(620.0))
+            .style(theme::terminal_box)
+            .into()
+    }
+
     fn view_settings<'a>(&'a self) -> Element<'a, Message> {
         let validate = button(text("Validar e salvar").size(14))
             .padding([10, 16])
@@ -1854,7 +2527,7 @@ impl FusionApp {
             ]
             .align_y(Alignment::Center),
             text("Pasta do jogo").size(15).color(theme::TEXT_PRIMARY),
-            text("Configuração global usada por todos os ports: Xmem, larp-xmem e futuros.")
+            text("Configuração global usada por todos os ports: Xmem, larp-xmem, larp-more-better e futuros.")
                 .size(12)
                 .color(theme::TEXT_MUTED),
             text_input("Caminho da pasta do jogo", &self.game_input)
@@ -1870,6 +2543,58 @@ impl FusionApp {
         let modal = container(content)
             .padding(24)
             .max_width(720)
+            .style(theme::modal_card);
+        container(modal)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::app_root)
+            .into()
+    }
+
+    fn view_confirm_lmb_install<'a>(
+        &self,
+        packages: &[String],
+        tools: &[String],
+    ) -> Element<'a, Message> {
+        let confirm = button(text("Autorizar e instalar").size(14))
+            .padding([10, 16])
+            .style(theme::purple_button)
+            .on_press(Message::ConfirmLmbInstall);
+        let cancel = button(text("Cancelar").size(14))
+            .padding([10, 14])
+            .style(theme::secondary_button)
+            .on_press(Message::CancelLmbInstall);
+        let mut content = column![
+            text("O que falta instalar")
+                .size(22)
+                .color(theme::TEXT_PRIMARY),
+            text("O sistema pedirá sua senha (Polkit) para instalar pacotes no host:")
+                .size(14)
+                .color(theme::TEXT_MUTED),
+        ]
+        .spacing(12);
+        if !packages.is_empty() {
+            content = content.push(
+                text("Pacotes do sistema")
+                    .size(15)
+                    .color(theme::TEXT_PRIMARY),
+            );
+            content = content.push(
+                text(packages.join(", "))
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
+        if !tools.is_empty() {
+            content = content.push(text("Ferramentas").size(15).color(theme::TEXT_PRIMARY));
+            content = content.push(text(tools.join(", ")).size(12).color(theme::TEXT_PRIMARY));
+        }
+        content = content.push(row![confirm, cancel].spacing(10));
+        let modal = container(content)
+            .padding(24)
+            .max_width(700)
             .style(theme::modal_card);
         container(modal)
             .width(Length::Fill)
@@ -2197,8 +2922,12 @@ mod tests {
     #[test]
     fn ports_cycle_with_wraparound() {
         assert_eq!(Tab::Xmem.step(input::NavAction::Right), Tab::LarpXmem);
-        assert_eq!(Tab::LarpXmem.step(input::NavAction::Right), Tab::Xmem);
-        assert_eq!(Tab::Xmem.step(input::NavAction::Left), Tab::LarpXmem);
+        assert_eq!(
+            Tab::LarpXmem.step(input::NavAction::Right),
+            Tab::LarpMoreBetter
+        );
+        assert_eq!(Tab::LarpMoreBetter.step(input::NavAction::Right), Tab::Xmem);
+        assert_eq!(Tab::Xmem.step(input::NavAction::Left), Tab::LarpMoreBetter);
         assert_eq!(Tab::Preflight.step(input::NavAction::Right), Tab::Preflight);
         assert_eq!(Tab::Xmem.step(input::NavAction::Confirm), Tab::Xmem);
     }
@@ -2210,6 +2939,10 @@ mod tests {
         let _ = app.update(Message::Nav(input::NavAction::Right));
         assert_eq!(app.tab, Tab::LarpXmem);
         assert!(app.transition.is_active());
+        let _ = app.update(Message::Nav(input::NavAction::Right));
+        assert_eq!(app.tab, Tab::LarpMoreBetter);
+        let _ = app.update(Message::Nav(input::NavAction::Left));
+        assert_eq!(app.tab, Tab::LarpXmem);
         let _ = app.update(Message::Nav(input::NavAction::Left));
         assert_eq!(app.tab, Tab::Xmem);
         let _ = app.update(Message::ToggleConfig);
