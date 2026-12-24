@@ -5,6 +5,10 @@ use iced::{
 use std::{collections::HashMap, sync::OnceLock};
 
 pub fn icon<'a, Message: 'a>(name: &str) -> Element<'a, Message> {
+    icon_sized(name, 18.0)
+}
+
+pub fn icon_sized<'a, Message: 'a>(name: &str, size: f32) -> Element<'a, Message> {
     static HANDLES: OnceLock<HashMap<&'static str, svg::Handle>> = OnceLock::new();
     let handles = HANDLES.get_or_init(|| {
         HashMap::from([
@@ -111,8 +115,8 @@ pub fn icon<'a, Message: 'a>(name: &str) -> Element<'a, Message> {
         ])
     });
     svg(handles.get(name).unwrap_or(&handles["library"]).clone())
-        .width(18)
-        .height(18)
+        .width(size)
+        .height(size)
         .into()
 }
 

@@ -48,6 +48,32 @@ pub fn sidebar(_theme: &Theme) -> container::Style {
     }
 }
 
+pub fn cover_card(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let (bg, border, width) = if active {
+            (Color::from_rgb(0.13, 0.11, 0.21), ACCENT_LIME, 2.0)
+        } else {
+            match status {
+                button::Status::Hovered | button::Status::Pressed => {
+                    (Color::from_rgb(0.13, 0.11, 0.20), ACCENT_PURPLE, 1.5)
+                }
+                button::Status::Disabled => (BG_CARD_ALT, BORDER_SUBTLE, 1.0),
+                button::Status::Active => (BG_CARD, BORDER_SUBTLE, 1.0),
+            }
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: TEXT_PRIMARY,
+            border: Border {
+                color: border,
+                width,
+                radius: 16.0.into(),
+            },
+            ..Default::default()
+        }
+    }
+}
+
 pub fn port_card(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme, status| {
         let (bg, border) = if active {

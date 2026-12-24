@@ -15,7 +15,7 @@ use crate::{
 };
 use iced::{Subscription, Task, Theme};
 use legal::{LegalLink, LegalPage};
-use sen614_ui_kit::{icons, music};
+use sen614_ui_kit::{icons, input, music};
 use std::{
     collections::VecDeque,
     sync::mpsc::{self, Receiver},
@@ -49,6 +49,7 @@ enum Message {
     LegalLink(LegalLink),
     Language(crate::i18n::Language),
     ToggleMusic,
+    Nav(input::NavAction),
     SelectPort(usize),
     Install,
     InstallDependencies,
@@ -162,6 +163,85 @@ impl App {
     }
     fn current_port(&self) -> &dyn PortAdapter {
         self.ports[self.selected_port].as_ref()
+    }
+    fn select_port(&mut self, index: usize) {
+        if self.busy.is_none() && index < self.ports.len() && index != self.selected_port {
+            self.selected_port = index;
+            self.logs.clear();
+            self.status.clear();
+            self.refresh_status();
+            self.refresh_plan();
+        }
+    }
+    fn move_selection(&mut self, direction: i8) {
+        if self.busy.is_some() || self.ports.is_empty() {
+            return;
+        }
+        let next = stepped_index(self.selected_port, self.ports.len(), direction);
+        self.select_port(next);
+    }
+    fn handle_nav(&mut self, action: input::NavAction) -> Task<Message> {
+        use input::NavAction;
+        if self.confirm_packages.is_some() {
+            return match action {
+                NavAction::Back => self.update(Message::CancelInstall),
+                NavAction::Confirm => self.update(Message::ConfirmInstall),
+                _ => Task::none(),
+            };
+        }
+        if self.fusion_prompt_open {
+            return match action {
+                NavAction::Back => self.update(Message::CancelOpenFusion),
+                NavAction::Confirm => self.update(Message::ConfirmOpenFusion),
+                _ => Task::none(),
+            };
+        }
+        if self.updates_open {
+            return if action == NavAction::Back {
+                self.update(Message::CloseUpdates)
+            } else {
+                Task::none()
+            };
+        }
+        if let Some(page) = self.legal_page {
+            if action == NavAction::Back {
+                let back = if page == LegalPage::About {
+                    None
+                } else if page == LegalPage::ThirdPartyFull {
+                    Some(LegalPage::ThirdParty)
+                } else {
+                    Some(LegalPage::About)
+                };
+                return self.update(Message::LegalPage(back));
+            }
+            return Task::none();
+        }
+        if self.busy.is_some() {
+            return Task::none();
+        }
+        match action {
+            NavAction::Left | NavAction::Up => {
+                self.move_selection(-1);
+                Task::none()
+            }
+            NavAction::Right | NavAction::Down => {
+                self.move_selection(1);
+                Task::none()
+            }
+            NavAction::Confirm => {
+                let confirmed = if self
+                    .port_status
+                    .as_ref()
+                    .is_some_and(PortStatus::is_installed)
+                {
+                    Message::Open
+                } else {
+                    Message::Install
+                };
+                self.update(confirmed)
+            }
+            NavAction::Back => Task::none(),
+        }
     }
     fn line(&mut self, text: &str) {
         for line in text.lines() {
@@ -302,15 +382,8 @@ impl App {
                 }
             }
             Message::ToggleMusic => self.music.toggle(),
-            Message::SelectPort(index) => {
-                if self.busy.is_none() && index < self.ports.len() && index != self.selected_port {
-                    self.selected_port = index;
-                    self.logs.clear();
-                    self.status.clear();
-                    self.refresh_status();
-                    self.refresh_plan();
-                }
-            }
+            Message::Nav(action) => return self.handle_nav(action),
+            Message::SelectPort(index) => self.select_port(index),
             Message::Install => {
                 if self.busy.is_none() && self.confirm_packages.is_none() {
                     self.logs.clear();
@@ -444,6 +517,8 @@ impl App {
         let subscriptions = vec![
             iced::time::every(interval).map(|_| Message::Tick),
             iced::window::close_requests().map(|_| Message::Close),
+            input::keyboard_subscription().map(Message::Nav),
+            input::gamepad_subscription().map(Message::Nav),
         ];
         #[cfg(feature = "devtools")]
         let subscriptions = {
@@ -452,6 +527,17 @@ impl App {
             subscriptions
         };
         Subscription::batch(subscriptions)
+    }
+}
+
+fn stepped_index(current: usize, len: usize, direction: i8) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    if direction < 0 {
+        (current + len - 1) % len
+    } else {
+        (current + 1) % len
     }
 }
 
@@ -516,6 +602,21 @@ mod tests {
         let _ = app.update(Message::OpenFusionPrompt);
         assert!(app.fusion_prompt_open);
         let _ = app.update(Message::CancelOpenFusion);
+        assert!(!app.fusion_prompt_open);
+    }
+    #[test]
+    fn selection_cycles_with_wraparound() {
+        assert_eq!(stepped_index(0, 3, 1), 1);
+        assert_eq!(stepped_index(2, 3, 1), 0);
+        assert_eq!(stepped_index(0, 3, -1), 2);
+        assert_eq!(stepped_index(0, 0, 1), 0);
+    }
+    #[test]
+    fn navigation_cancels_fusion_prompt_with_back() {
+        let mut app = App::default();
+        let _ = app.update(Message::OpenFusionPrompt);
+        assert!(app.fusion_prompt_open);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
         assert!(!app.fusion_prompt_open);
     }
 }

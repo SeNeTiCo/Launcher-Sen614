@@ -14,7 +14,8 @@ Data: 2026-12-24
 | Área | Situação |
 |---|---|
 | Código `unsafe` | Proibido no workspace (`unsafe_code = "forbid"`) |
-| Permissões Flatpak | Sem novas permissões além de `home`, `flatpak-spawn`, rede, DRM e sockets gráficos já existentes |
+| Permissões Flatpak | Permissões existentes (`home`, `flatpak-spawn`, rede, DRM e sockets gráficos) mais `--device=input` para leitura de controles/gamepads via evdev |
+| Controle/gamepad | Leitura somente de dispositivos com botões de gamepad; threads bloqueantes por dispositivo (sem polling contínuo), reconexão automática e navegação compartilhada entre Hermes e Fusion |
 | Comandos no host | Todos via `host::command`/`env_command`/`env_command_in`; ambiente e cwd preservados |
 | Interpolação de shell | Caminhos validados e passados como argumentos posicionais; scripts recebem `$1..$9` com aspas; sem concatenação de entrada do usuário em comandos |
 | Download de pacotes | HTTPS obrigatório, hashes fixos (SHA-256/512), redirecionamento restrito a HTTPS, limite de tamanho e arquivo parcial |

@@ -6,7 +6,7 @@ use iced::{
     Alignment, Element, Font, Length,
     widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text},
 };
-use sen614_ui_kit::{icons::icon, theme};
+use sen614_ui_kit::{cover, icons::icon, theme};
 
 impl App {
     pub(super) fn view(&self) -> Element<'_, Message> {
@@ -313,31 +313,38 @@ impl App {
     }
 
     fn view_sidebar(&self) -> Element<'_, Message> {
-        let mut cards = column![].spacing(10);
+        let mut cards = column![].spacing(12);
         for (index, port) in self.ports.iter().enumerate() {
             let info = port.info();
             let selected = index == self.selected_port;
             let card = button(
                 column![
-                    row![
-                        self.localized_text(info.name)
-                            .size(16)
-                            .color(theme::TEXT_PRIMARY),
-                        Space::new().width(Length::Fill),
-                        self.localized_text(if selected { "Selecionado" } else { "" })
+                    cover::cover_image(Length::Fill, Length::Fixed(320.0)),
+                    column![
+                        row![
+                            self.localized_text(info.name)
+                                .size(15)
+                                .color(theme::TEXT_PRIMARY),
+                            Space::new().width(Length::Fill),
+                            self.localized_text(if selected { "Selecionado" } else { "" })
+                                .size(10)
+                                .color(theme::ACCENT_LIME),
+                        ]
+                        .align_y(Alignment::Center),
+                        self.localized_text(info.version)
                             .size(11)
-                            .color(theme::ACCENT_LIME),
+                            .color(theme::TEXT_MUTED),
                     ]
-                    .align_y(Alignment::Center),
-                    self.localized_text(info.version)
-                        .size(11)
-                        .color(theme::TEXT_MUTED),
+                    .spacing(3)
+                    .padding([6, 4])
+                    .width(Length::Fill),
                 ]
-                .spacing(6),
+                .spacing(2)
+                .width(Length::Fill),
             )
-            .padding(12)
+            .padding(6)
             .width(Length::Fill)
-            .style(theme::port_card(selected));
+            .style(theme::cover_card(selected));
             let card = if self.busy.is_none() {
                 card.on_press(Message::SelectPort(index))
             } else {
@@ -356,17 +363,18 @@ impl App {
                 .spacing(9)
                 .align_y(Alignment::Center),
                 scrollable(cards).height(Length::Fill),
-                self.localized_text(
-                    "Cada port cuida da própria execução e atualização pelo launcher oficial.",
-                )
-                .size(11)
-                .color(theme::TEXT_MUTED),
+                self.localized_text("Use setas, mouse ou controle para escolher.")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+                self.localized_text("Enter ou A abre ou instala o port.")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
             ]
-            .spacing(14)
+            .spacing(6)
             .height(Length::Fill),
         )
         .padding(14)
-        .width(240)
+        .width(280)
         .height(Length::Fill)
         .style(theme::sidebar)
         .into()

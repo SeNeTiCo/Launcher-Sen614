@@ -9,7 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
-use sen614_ui_kit::{icons, music, theme};
+use sen614_ui_kit::{cover, icons, input, music, theme};
 
 use crate::{
     ports::{
@@ -26,6 +26,22 @@ enum Tab {
     Preflight,
     Xmem,
     LarpXmem,
+}
+
+impl Tab {
+    const ALL: [Self; 3] = [Self::Preflight, Self::Xmem, Self::LarpXmem];
+
+    fn step(self, action: input::NavAction) -> Self {
+        let index = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
+        let next = match action {
+            input::NavAction::Left | input::NavAction::Up => {
+                (index + Self::ALL.len() - 1) % Self::ALL.len()
+            }
+            input::NavAction::Right | input::NavAction::Down => (index + 1) % Self::ALL.len(),
+            _ => index,
+        };
+        Self::ALL[next]
+    }
 }
 
 struct FusionApp {
@@ -84,6 +100,7 @@ enum Message {
     Tick,
     RefreshPreflight,
     SelectTab(Tab),
+    Nav(input::NavAction),
     GameInput(String),
     SaveInput(String),
     ValidateGame,
@@ -181,6 +198,102 @@ fn fallback_status() -> StatusInfo {
 }
 
 impl FusionApp {
+    fn select_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        if tab == Tab::Xmem {
+            self.refresh_xmem();
+        } else if tab == Tab::LarpXmem {
+            self.refresh_larp();
+        }
+    }
+
+    fn handle_nav(&mut self, action: input::NavAction) -> Task<Message> {
+        use input::NavAction;
+        if self.xmem_confirm.is_some() {
+            return match action {
+                NavAction::Back => self.update(Message::CancelXmemInstall),
+                NavAction::Confirm => self.update(Message::ConfirmXmemInstall),
+                _ => Task::none(),
+            };
+        }
+        if self.larp_confirm.is_some() {
+            return match action {
+                NavAction::Back => self.update(Message::CancelLarpInstall),
+                NavAction::Confirm => self.update(Message::ConfirmLarpInstall),
+                _ => Task::none(),
+            };
+        }
+        if self.settings_open {
+            return match action {
+                NavAction::Back => self.update(Message::CloseSettings),
+                _ => Task::none(),
+            };
+        }
+        match action {
+            NavAction::Left | NavAction::Up | NavAction::Right | NavAction::Down => {
+                let next = self.tab.step(action);
+                if next != self.tab {
+                    self.select_tab(next);
+                }
+                Task::none()
+            }
+            NavAction::Back => {
+                if self.tab != Tab::Preflight {
+                    self.select_tab(Tab::Preflight);
+                }
+                Task::none()
+            }
+            NavAction::Confirm => self.confirm_selected_tab(),
+        }
+    }
+
+    fn confirm_selected_tab(&mut self) -> Task<Message> {
+        match self.tab {
+            Tab::Preflight => {
+                if !self.busy {
+                    self.start_preflight();
+                }
+                Task::none()
+            }
+            Tab::Xmem => {
+                if self.xmem_busy {
+                    return Task::none();
+                }
+                if self.xmem_status.as_ref().is_some_and(StatusInfo::installed) {
+                    if self.game_directory.is_some() {
+                        self.update(Message::PlayXmem)
+                    } else {
+                        Task::none()
+                    }
+                } else {
+                    self.update(Message::InstallXmem)
+                }
+            }
+            Tab::LarpXmem => {
+                if self.larp_busy {
+                    return Task::none();
+                }
+                let Some(status) = &self.larp_status else {
+                    return Task::none();
+                };
+                let installed = status.installed;
+                let xmem_available = status.xmem_available();
+                if !xmem_available {
+                    return Task::none();
+                }
+                if installed {
+                    if self.game_directory.is_some() {
+                        self.update(Message::PlayLarp)
+                    } else {
+                        Task::none()
+                    }
+                } else {
+                    self.update(Message::InstallLarp)
+                }
+            }
+        }
+    }
+
     fn start_preflight(&mut self) {
         let (tx, rx) = mpsc::channel();
         self.report = None;
@@ -496,14 +609,10 @@ impl FusionApp {
                 Task::none()
             }
             Message::SelectTab(tab) => {
-                self.tab = tab;
-                if tab == Tab::Xmem {
-                    self.refresh_xmem();
-                } else if tab == Tab::LarpXmem {
-                    self.refresh_larp();
-                }
+                self.select_tab(tab);
                 Task::none()
             }
+            Message::Nav(action) => self.handle_nav(action),
             Message::GameInput(value) => {
                 self.game_input = value;
                 Task::none()
@@ -761,7 +870,11 @@ impl FusionApp {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        iced::time::every(Duration::from_millis(150)).map(|_| Message::Tick)
+        Subscription::batch([
+            iced::time::every(Duration::from_millis(150)).map(|_| Message::Tick),
+            input::keyboard_subscription().map(Message::Nav),
+            input::gamepad_subscription().map(Message::Nav),
+        ])
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -848,19 +961,6 @@ impl FusionApp {
                 ..Default::default()
             });
 
-        let tab_button = |label: &'static str, target: Tab| {
-            button(text(label).size(13))
-                .padding([8, 14])
-                .style(move |_theme, status| {
-                    let mut style = theme::secondary_button(_theme, status);
-                    if self.tab == target {
-                        style.border.color = theme::ACCENT_PURPLE;
-                        style.border.width = 1.5;
-                    }
-                    style
-                })
-                .on_press(Message::SelectTab(target))
-        };
         let settings_button = button(icons::label::<Message>(
             "settings",
             "Configurações".into(),
@@ -903,29 +1003,121 @@ impl FusionApp {
             settings_button,
         ]
         .align_y(Alignment::Center);
-        let tabs = row![
-            tab_button("Compatibilidade", Tab::Preflight),
-            tab_button("Xmem", Tab::Xmem),
-            tab_button("larp-xmem", Tab::LarpXmem),
-        ]
-        .spacing(8);
-        let mut body = column![header, tabs].spacing(14).width(Length::Fill);
-        body = match self.tab {
-            Tab::Preflight => self.view_preflight(body),
-            Tab::Xmem => self.view_xmem(body),
-            Tab::LarpXmem => self.view_larp(body),
+        let shelf = self.view_cover_rail();
+        let mut content = column![].spacing(14).width(Length::Fill);
+        content = match self.tab {
+            Tab::Preflight => self.view_preflight(content),
+            Tab::Xmem => self.view_xmem(content),
+            Tab::LarpXmem => self.view_larp(content),
         };
         let close = button(text("Fechar").size(14))
             .padding([10, 16])
             .style(theme::secondary_button)
             .on_press(Message::Close);
-        body = body.push(close);
-        container(scrollable(body).width(Length::Fill).height(Length::Fill))
+        content = content.push(close);
+        let layout = column![
+            header,
+            shelf,
+            scrollable(content).width(Length::Fill).height(Length::Fill),
+        ]
+        .spacing(12)
+        .width(Length::Fill)
+        .height(Length::Fill);
+        container(layout)
             .padding(24)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(theme::app_root)
             .into()
+    }
+
+    fn view_cover_rail(&self) -> Element<'_, Message> {
+        let system_visual: Element<'_, Message> = container(
+            container(icons::icon_sized::<Message>("check", 42.0))
+                .padding(18)
+                .style(|_theme| container::Style {
+                    border: Border {
+                        color: theme::BORDER_SUBTLE,
+                        width: 1.0,
+                        radius: 36.0.into(),
+                    },
+                    ..Default::default()
+                }),
+        )
+        .center_x(Length::Fixed(126.0))
+        .center_y(Length::Fixed(168.0))
+        .style(theme::terminal_box)
+        .into();
+
+        let xmem_installed = self.xmem_status.as_ref().is_some_and(StatusInfo::installed);
+        let (xmem_subtitle, xmem_color) = if self.xmem_busy {
+            ("Trabalhando…", theme::ACCENT_PURPLE)
+        } else if xmem_installed {
+            ("Pronto", theme::ACCENT_LIME)
+        } else {
+            ("Não instalado", theme::TEXT_MUTED)
+        };
+        let (larp_subtitle, larp_color) = if self.larp_busy {
+            ("Trabalhando…", theme::ACCENT_PURPLE)
+        } else if let Some(status) = &self.larp_status {
+            if status.installed {
+                ("Pronto", theme::ACCENT_LIME)
+            } else if !status.xmem_available() {
+                ("Xmem ausente", theme::TEXT_MUTED)
+            } else {
+                ("Não instalado", theme::TEXT_MUTED)
+            }
+        } else {
+            ("Indisponível", theme::TEXT_MUTED)
+        };
+
+        let covers = row![
+            nav_cover_card(
+                Tab::Preflight,
+                self.tab == Tab::Preflight,
+                "Sistema",
+                "Compatibilidade",
+                theme::TEXT_MUTED,
+                system_visual,
+            ),
+            nav_cover_card(
+                Tab::Xmem,
+                self.tab == Tab::Xmem,
+                "Xmem",
+                xmem_subtitle,
+                xmem_color,
+                cover::cover_image(Length::Fixed(126.0), Length::Fixed(168.0)),
+            ),
+            nav_cover_card(
+                Tab::LarpXmem,
+                self.tab == Tab::LarpXmem,
+                "larp-xmem",
+                larp_subtitle,
+                larp_color,
+                cover::cover_image(Length::Fixed(126.0), Length::Fixed(168.0)),
+            ),
+        ]
+        .spacing(12);
+
+        row![
+            covers,
+            Space::new().width(Length::Fill),
+            column![
+                text("Setas, mouse ou controle selecionam.")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+                text("Enter/A abre ou instala o port selecionado.")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+                text("Esc/B volta para Compatibilidade.")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+            ]
+            .spacing(3)
+            .align_x(Alignment::End),
+        ]
+        .align_y(Alignment::End)
+        .into()
     }
 
     fn view_preflight<'a>(
@@ -1697,6 +1889,39 @@ impl FusionApp {
     }
 }
 
+fn nav_cover_card<'a>(
+    tab: Tab,
+    selected: bool,
+    title: &'static str,
+    subtitle: &'static str,
+    subtitle_color: Color,
+    visual: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let title_color = if selected {
+        theme::ACCENT_LIME
+    } else {
+        theme::TEXT_PRIMARY
+    };
+    button(
+        column![
+            visual,
+            column![
+                text(title).size(14).color(title_color),
+                text(subtitle).size(10).color(subtitle_color),
+            ]
+            .spacing(2)
+            .padding([5, 4])
+            .width(Length::Fixed(126.0)),
+        ]
+        .spacing(2)
+        .width(Length::Fixed(126.0)),
+    )
+    .padding(6)
+    .style(theme::cover_card(selected))
+    .on_press(Message::SelectTab(tab))
+    .into()
+}
+
 fn abandoned_lock<'a>() -> Element<'a, Message> {
     let lock = container(icons::icon::<Message>("lock"))
         .padding(10)
@@ -1767,4 +1992,32 @@ pub fn run() -> Result<(), String> {
     .window_size((900, 760))
     .run()
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabs_cycle_with_wraparound() {
+        assert_eq!(Tab::Preflight.step(input::NavAction::Right), Tab::Xmem);
+        assert_eq!(Tab::Xmem.step(input::NavAction::Right), Tab::LarpXmem);
+        assert_eq!(Tab::LarpXmem.step(input::NavAction::Right), Tab::Preflight);
+        assert_eq!(Tab::Preflight.step(input::NavAction::Left), Tab::LarpXmem);
+        assert_eq!(
+            Tab::Preflight.step(input::NavAction::Confirm),
+            Tab::Preflight
+        );
+    }
+
+    #[test]
+    fn navigation_switches_cover_tabs_and_back_returns_to_system() {
+        let mut app = FusionApp::default();
+        let _ = app.update(Message::Nav(input::NavAction::Right));
+        assert_eq!(app.tab, Tab::Xmem);
+        let _ = app.update(Message::Nav(input::NavAction::Right));
+        assert_eq!(app.tab, Tab::LarpXmem);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert_eq!(app.tab, Tab::Preflight);
+    }
 }

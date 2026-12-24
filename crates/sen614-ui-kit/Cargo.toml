@@ -10,5 +10,8 @@ description = "Tema, ícones, música e documentos legais compartilhados entre H
 [dependencies]
 iced.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = { version = "=0.13.2", default-features = false }
+
 [lints]
 workspace = true

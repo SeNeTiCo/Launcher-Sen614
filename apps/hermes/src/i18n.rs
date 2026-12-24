@@ -1217,6 +1217,14 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Copiando log…", "Copying log…"),
     ("Pasta dos logs", "Log folder"),
     ("Seus ports", "Your ports"),
+    (
+        "Use setas, mouse ou controle para escolher.",
+        "Use arrow keys, mouse, or controller to choose.",
+    ),
+    (
+        "Enter ou A abre ou instala o port.",
+        "Enter or A opens or installs the port.",
+    ),
     ("Configurar este port", "Configure this port"),
     ("Apoie o Launcher Sen614", "Support Launcher Sen614"),
     ("Dar uma estrela no GitHub", "Star on GitHub"),
