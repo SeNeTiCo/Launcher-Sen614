@@ -1,0 +1,39 @@
+app-id: io.github.senetico.Sen614
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: victory-xmem-launcher
+finish-args:
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/victory-xmem-launcher/cargo
+modules:
+  - name: victory-xmem-launcher
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/victory-xmem-launcher /app/bin/victory-xmem-launcher
+      - install -Dm644 flatpak/io.github.senetico.Sen614.desktop /app/share/applications/io.github.senetico.Sen614.desktop
+      - install -Dm644 flatpak/io.github.senetico.Sen614.metainfo.xml /app/share/metainfo/io.github.senetico.Sen614.metainfo.xml
+      - install -Dm644 assets/images/app-icon.png /app/share/icons/hicolor/192x192/apps/io.github.senetico.Sen614.png
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - .git
+          - flatpak/build
+          - flatpak/repo

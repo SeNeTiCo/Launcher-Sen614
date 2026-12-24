@@ -6,7 +6,7 @@ use std::{
 
 use victory_xmem_launcher::{
     error::LauncherError,
-    models::config::{LauncherConfig, MAX_CONFIG_BYTES, SupportPreference},
+    models::config::{LauncherConfig, MAX_CONFIG_BYTES},
     services::storage::ConfigStore,
 };
 
@@ -44,14 +44,11 @@ fn loading_missing_config_does_not_create_directories() {
 }
 
 #[test]
-fn configuration_round_trip_preserves_spaces_unicode_and_shell_characters() {
+fn configuration_round_trip_preserves_language() {
     let directory = TestDirectory::new();
     let store = ConfigStore::new(directory.0.join("settings/config.toml"));
     let config = LauncherConfig {
-        game_directory: Some(PathBuf::from(
-            "/media/Jogos de ação/$HOME; $(comando) 'arquivo'",
-        )),
-        support_preference: SupportPreference::AlreadyStarred,
+        language: victory_xmem_launcher::i18n::Language::English,
         ..LauncherConfig::default()
     };
     store.save(&config).unwrap();
@@ -88,10 +85,6 @@ fn malformed_unknown_and_future_configuration_is_rejected() {
         LauncherConfig::from_toml("schema_version = 2"),
         Err(LauncherError::UnsupportedSchema { .. })
     ));
-    assert!(matches!(
-        LauncherConfig::from_toml("game_directory = 'relative/path'"),
-        Err(LauncherError::InvalidGamePath)
-    ));
 }
 
 #[test]
@@ -106,6 +99,21 @@ fn oversized_file_is_rejected() {
 }
 
 #[cfg(unix)]
+#[test]
+fn update_preferences_default_to_enabled_and_round_trip() {
+    let config = LauncherConfig::from_toml("schema_version = 1").unwrap();
+    assert!(config.auto_update);
+    assert!(config.last_update_check.is_none());
+    let config = LauncherConfig {
+        auto_update: false,
+        last_update_check: Some(1234),
+        ..LauncherConfig::default()
+    };
+    let parsed = LauncherConfig::from_toml(&config.to_toml().unwrap()).unwrap();
+    assert!(!parsed.auto_update);
+    assert_eq!(parsed.last_update_check, Some(1234));
+}
+
 #[test]
 fn configuration_file_is_private() {
     use std::os::unix::fs::PermissionsExt;

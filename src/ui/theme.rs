@@ -1,12 +1,11 @@
 use iced::{
     Background, Border, Color, Theme,
-    widget::{button, container, text_input},
+    widget::{button, container},
 };
 
 pub const BG_APP: Color = Color::from_rgb(0.047, 0.043, 0.067);
 pub const BG_CARD: Color = Color::from_rgb(0.078, 0.071, 0.114);
 pub const BG_CARD_ALT: Color = Color::from_rgb(0.075, 0.068, 0.114);
-pub const BG_INPUT: Color = Color::from_rgb(0.063, 0.059, 0.098);
 pub const BORDER_SUBTLE: Color = Color::from_rgb(0.153, 0.137, 0.220);
 pub const ACCENT_PURPLE: Color = Color::from_rgb(0.545, 0.361, 0.965);
 pub const ACCENT_LIME: Color = Color::from_rgb(0.620, 0.941, 0.102);
@@ -14,8 +13,6 @@ pub const ACCENT_LIME_HOVER: Color = Color::from_rgb(0.700, 0.980, 0.220);
 pub const TEXT_PRIMARY: Color = Color::from_rgb(0.953, 0.957, 0.980);
 pub const TEXT_MUTED: Color = Color::from_rgb(0.635, 0.620, 0.725);
 pub const TEXT_DARK: Color = Color::from_rgb(0.055, 0.055, 0.075);
-pub const DANGER_BG: Color = Color::from_rgb(0.560, 0.140, 0.200);
-pub const DANGER_HOVER: Color = Color::from_rgb(0.680, 0.180, 0.250);
 
 pub fn app_root(_theme: &Theme) -> container::Style {
     container::Style {
@@ -165,63 +162,6 @@ pub fn secondary_button(_theme: &Theme, status: button::Status) -> button::Style
             radius: 9.0.into(),
         },
         ..Default::default()
-    }
-}
-
-pub fn danger_button(_theme: &Theme, status: button::Status) -> button::Style {
-    let (bg, text_color) = match status {
-        button::Status::Disabled => (Color::from_rgb(0.24, 0.14, 0.16), TEXT_MUTED),
-        button::Status::Hovered | button::Status::Pressed => (DANGER_HOVER, TEXT_PRIMARY),
-        button::Status::Active => (DANGER_BG, TEXT_PRIMARY),
-    };
-    button::Style {
-        background: Some(Background::Color(bg)),
-        text_color,
-        border: Border {
-            color: Color::TRANSPARENT,
-            width: 0.0,
-            radius: 10.0.into(),
-        },
-        ..Default::default()
-    }
-}
-
-pub fn star_pill(_theme: &Theme, status: button::Status) -> button::Style {
-    let (bg, border) = match status {
-        button::Status::Hovered | button::Status::Pressed => {
-            (Color::from_rgb(0.19, 0.14, 0.30), ACCENT_LIME)
-        }
-        _ => (Color::from_rgb(0.12, 0.10, 0.19), ACCENT_PURPLE),
-    };
-    button::Style {
-        background: Some(Background::Color(bg)),
-        text_color: TEXT_PRIMARY,
-        border: Border {
-            color: border,
-            width: 1.0,
-            radius: 999.0.into(),
-        },
-        ..Default::default()
-    }
-}
-
-pub fn dark_input(_theme: &Theme, status: text_input::Status) -> text_input::Style {
-    let border_color = match status {
-        text_input::Status::Focused { .. } => ACCENT_PURPLE,
-        text_input::Status::Hovered => Color::from_rgb(0.32, 0.28, 0.48),
-        _ => BORDER_SUBTLE,
-    };
-    text_input::Style {
-        background: Background::Color(BG_INPUT),
-        border: Border {
-            color: border_color,
-            width: 1.0,
-            radius: 8.0.into(),
-        },
-        icon: TEXT_MUTED,
-        placeholder: TEXT_MUTED,
-        value: TEXT_PRIMARY,
-        selection: ACCENT_PURPLE,
     }
 }
 

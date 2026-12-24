@@ -1,0 +1,48 @@
+name: Release Flatpak
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak and runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08
+
+      - name: Build Flatpak bundle
+        run: |
+          flatpak-builder --user --force-clean --default-branch=stable --repo=repo flatpak/build flatpak/io.github.senetico.Sen614.yml
+          flatpak build-bundle repo Sen614.flatpak io.github.senetico.Sen614 stable
+
+      - name: Generate update metadata
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          SHA=$(sha256sum Sen614.flatpak | awk '{print $1}')
+          SIZE=$(stat -c%s Sen614.flatpak)
+          printf '%s  Sen614.flatpak\n' "$SHA" > SHA256SUMS.txt
+          cat > latest.json <<JSON
+          {"version":"$VERSION","tag":"$GITHUB_REF_NAME","asset":"Sen614.flatpak","sha256":"$SHA","size":$SIZE}
+          JSON
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Sen614.flatpak
+            SHA256SUMS.txt
+            latest.json

@@ -113,6 +113,125 @@ fn capture<'a>(text: &'a str, parts: &[&str]) -> Option<Vec<&'a str>> {
 }
 
 const TRANSLATIONS: &[(&str, &str)] = &[
+    ("Atualizações", "Updates"),
+    ("Versão atual: {}", "Current version: {}"),
+    ("Atualizar automaticamente", "Update automatically"),
+    (
+        "Quando ligado, o Sen614 verifica o GitHub Releases ao abrir e instala atualizações em segundo plano.",
+        "When enabled, Sen614 checks GitHub Releases on startup and installs updates in the background.",
+    ),
+    (
+        "A instalação automática funciona apenas na versão Flatpak. Fora dela, baixe o novo arquivo no GitHub Releases.",
+        "Automatic installation only works in the Flatpak version. Outside it, download the new file from GitHub Releases.",
+    ),
+    ("Nova versão disponível: {}", "New version available: {}"),
+    ("Atualizar agora", "Update now"),
+    ("Reiniciar agora", "Restart now"),
+    ("Verificar atualização agora", "Check for updates now"),
+    ("Verificando atualizações…", "Checking for updates…"),
+    ("Baixando atualização…", "Downloading update…"),
+    ("Baixando atualização {}…", "Downloading update {}…"),
+    (
+        "Você está na versão mais recente.",
+        "You are on the latest version.",
+    ),
+    (
+        "Atualização instalada. Reinicie o Sen614.",
+        "Update installed. Restart Sen614.",
+    ),
+    ("Atualização disponível: {}", "Update available: {}"),
+    (
+        "Instalando atualização via Flatpak…",
+        "Installing update via Flatpak…",
+    ),
+    ("Erro ao reiniciar: {}", "Error restarting: {}"),
+    (
+        "Falha ao salvar a preferência: {}",
+        "Failed to save preference: {}",
+    ),
+    ("Faltam dependências", "Missing dependencies"),
+    ("Tudo pronto", "All set"),
+    ("Faltam: {}", "Missing: {}"),
+    (
+        "Não foi possível verificar as dependências nesta distro.",
+        "Could not check dependencies on this distro.",
+    ),
+    (
+        "Instalar dependências faltantes",
+        "Install missing dependencies",
+    ),
+    ("Verificar dependências", "Check dependencies"),
+    ("Instalando dependências…", "Installing dependencies…"),
+    (
+        "Dependências instaladas. Tudo pronto.",
+        "Dependencies installed. All set.",
+    ),
+    (
+        "Instale o PengVIn antes de abrir",
+        "Install PengVIn before opening",
+    ),
+    ("Instalar PengVIn", "Install PengVIn"),
+    ("Abrir PengVIn", "Open PengVIn"),
+    ("Instalado", "Installed"),
+    ("Não instalado", "Not installed"),
+    (
+        "Instalador de ports com launchers próprios",
+        "Installer for ports with their own launchers",
+    ),
+    (
+        "O Sen614 baixa as dependências e instala a versão original. Build, atualizações, saves, gráficos e execução ficam com o launcher do próprio port.",
+        "Sen614 downloads dependencies and installs the original version. Building, updates, saves, graphics and execution stay with the port's own launcher.",
+    ),
+    (
+        "Cada port cuida da própria execução e atualização pelo launcher oficial.",
+        "Each port handles its own execution and updates through its official launcher.",
+    ),
+    (
+        "Os detalhes da instalação aparecem aqui.",
+        "Installation details appear here.",
+    ),
+    ("Trabalhando…", "Working…"),
+    ("Log copiado.", "Log copied."),
+    (
+        "Autorize a instalação do que falta.",
+        "Authorize installing what is missing.",
+    ),
+    ("O que falta instalar", "What needs to be installed"),
+    (
+        "A varredura encontrou apenas os itens abaixo. O sistema pedirá sua senha (Polkit) para instalar pacotes:",
+        "The scan found only the items below. The system will ask for your password (Polkit) to install packages:",
+    ),
+    ("Pacotes do sistema", "System packages"),
+    (
+        "Ferramentas baixadas pelo Sen614",
+        "Tools downloaded by Sen614",
+    ),
+    ("Pacotes necessários", "Required packages"),
+    (
+        "O sistema pedirá sua senha (Polkit) para instalar os pacotes abaixo:",
+        "The system will ask for your password (Polkit) to install the packages below:",
+    ),
+    ("Autorizar e instalar", "Authorize and install"),
+    ("Cancelar", "Cancel"),
+    ("Instalação cancelada.", "Installation cancelled."),
+    (
+        "Autorize a instalação dos pacotes necessários.",
+        "Authorize the installation of the required packages.",
+    ),
+    ("Verificando dependências…", "Checking dependencies…"),
+    (
+        "Instalando dependências e o PengVIn…",
+        "Installing dependencies and PengVIn…",
+    ),
+    ("Launcher do port aberto.", "Port launcher opened."),
+    (
+        "Aguarde a operação terminar antes de fechar.",
+        "Wait for the operation to finish before closing.",
+    ),
+    (
+        "O Sen614 baixa as dependências e instala a versão original.",
+        "Sen614 downloads dependencies and installs the original version.",
+    ),
     (
         "Diretório de exportação do log não é privado",
         "The log export directory is not private",

@@ -37,20 +37,7 @@ impl ConfigStore {
         file.take((MAX_CONFIG_BYTES + 1) as u64)
             .read_to_string(&mut text)
             .map_err(|error| LauncherError::io(&self.path, error))?;
-        let mut config = LauncherConfig::from_toml(&text)?;
-        let document: toml::Table = toml::from_str(&text)?;
-        // Migrate only existing configuration files from the local development patch.
-        // New installations default to their own managed environment.
-        if !document.contains_key("use_existing_environment")
-            && crate::core::reference::ENABLED
-            && std::env::var_os("HOME").is_some_and(|h| {
-                PathBuf::from(h)
-                    .join(".local/share/LauncherDoRafa/xmem/run.sh")
-                    .is_file()
-            })
-        {
-            config.use_existing_environment = true;
-        }
+        let config = LauncherConfig::from_toml(&text)?;
         Ok(config)
     }
 

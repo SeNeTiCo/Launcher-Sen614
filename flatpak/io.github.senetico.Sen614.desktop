@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sen614
+Comment=Instalador de dependências e ports com launchers próprios
+Exec=victory-xmem-launcher
+Icon=io.github.senetico.Sen614
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true

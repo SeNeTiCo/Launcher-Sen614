@@ -1,6 +1,5 @@
 use std::{io, path::PathBuf};
 
-use crate::models::state::Operation;
 use thiserror::Error;
 
 pub type Result<T> = std::result::Result<T, LauncherError>;
@@ -25,18 +24,12 @@ pub enum LauncherError {
     ParseConfig(#[from] toml::de::Error),
     #[error("Não foi possível serializar a configuração: {0}")]
     SerializeConfig(#[from] toml::ser::Error),
+    #[error("JSON inválido: {0}")]
+    ParseJson(#[from] serde_json::Error),
     #[error("Versão de configuração {found} não suportada; esperada: {expected}")]
     UnsupportedSchema { found: u32, expected: u32 },
-    #[error("A pasta do jogo deve ser um caminho absoluto")]
-    InvalidGamePath,
     #[error("O arquivo de configuração excede o limite de {0} bytes")]
     ConfigTooLarge(usize),
-    #[error("Já existe uma operação em andamento: {0:?}")]
-    Busy(Operation),
-    #[error("A instalação precisa estar pronta antes de {0:?}")]
-    InstallationNotReady(Operation),
-    #[error("O resultado de {0:?} não corresponde à operação em andamento")]
-    UnexpectedCompletion(Operation),
 }
 
 impl LauncherError {

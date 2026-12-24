@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.senetico.Sen614</id>
+  <name>Sen614</name>
+  <summary>Instalador de dependências e ports com launchers próprios</summary>
+  <description>
+    <p>
+      O Sen614 instala as dependências necessárias e a versão original dos ports.
+      A execução, atualização, saves e gráficos ficam a cargo do launcher oficial
+      de cada port, como o PengVIn.
+    </p>
+  </description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <launchable type="desktop-id">io.github.senetico.Sen614.desktop</launchable>
+  <url type="homepage">https://github.com/SeNeTiCo/launcher-Sen614</url>
+  <content_rating type="oars-1.1"/>
+</component>

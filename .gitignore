@@ -53,3 +53,6 @@
 
 # Internal development notes, kept locally
 /docs/PROJECT-MEMORY.md
+
+# Local devtools implementation (never published)
+/src/ui/devtools/

@@ -36,10 +36,10 @@ impl LegalPage {
             Self::ThirdParty => {
                 return match language {
                     Language::Portuguese => {
-                        "O Sen614 utiliza bibliotecas Rust de código aberto. As bibliotecas também incluem dependências próprias.\n\nIced — interface gráfica (MIT)\nSerde — serialização (MIT ou Apache-2.0)\nTOML — configurações (MIT ou Apache-2.0)\nthiserror — tratamento de erros (MIT ou Apache-2.0)\nquick-xml — leitura de XML (MIT)\n\nFira Sans — fonte (SIL OFL 1.1)\nVIctory-xmem — presets de configuração (GPL-3.0-or-later)\nSynth Wave by Alex — música (CC0-1.0)\n\nOs avisos completos acompanham o aplicativo em THIRD_PARTY_LICENSES.txt e também podem ser consultados por páginas abaixo."
+                        "O Sen614 utiliza bibliotecas Rust de código aberto. As bibliotecas também incluem dependências próprias.\n\nIced — interface gráfica (MIT)\nSerde — serialização (MIT ou Apache-2.0)\nTOML — configurações (MIT ou Apache-2.0)\nthiserror — tratamento de erros (MIT ou Apache-2.0)\n\nFira Sans — fonte (SIL OFL 1.1)\nSynth Wave by Alex — música (CC0-1.0)\n\nOs ports instalados pelo Sen614 mantêm suas próprias licenças (PengVIn — GPL-3.0). Os avisos completos acompanham o aplicativo em THIRD_PARTY_LICENSES.txt e também podem ser consultados por páginas abaixo."
                     }
                     Language::English => {
-                        "Sen614 uses open-source Rust libraries. These libraries also include dependencies of their own.\n\nIced — graphical interface (MIT)\nSerde — serialization (MIT or Apache-2.0)\nTOML — configuration (MIT or Apache-2.0)\nthiserror — error handling (MIT or Apache-2.0)\nquick-xml — XML parsing (MIT)\n\nFira Sans — font (SIL OFL 1.1)\nVIctory-xmem — configuration presets (GPL-3.0-or-later)\nSynth Wave by Alex — music (CC0-1.0)\n\nComplete notices accompany the application in THIRD_PARTY_LICENSES.txt and can also be read in pages below."
+                        "Sen614 uses open-source Rust libraries. These libraries also include dependencies of their own.\n\nIced — graphical interface (MIT)\nSerde — serialization (MIT or Apache-2.0)\nTOML — configuration (MIT or Apache-2.0)\nthiserror — error handling (MIT or Apache-2.0)\n\nFira Sans — font (SIL OFL 1.1)\nSynth Wave by Alex — music (CC0-1.0)\n\nPorts installed by Sen614 keep their own licenses (PengVIn — GPL-3.0). Complete notices accompany the application in THIRD_PARTY_LICENSES.txt and can also be read in pages below."
                     }
                 };
             }
@@ -136,7 +136,7 @@ impl App {
                     link("Consultar CC0 1.0", LegalLink::Cc0),
                 ].spacing(10),
                 self.localized_text("Componentes de terceiros").size(18),
-                self.localized_text("Inclui dependências Rust, fontes e presets de configuração do VIctory-xmem, preservados sob suas licenças de origem.")
+                self.localized_text("Inclui dependências Rust e fontes. Os ports (PengVIn, VODKA e futuros) são baixados e executados pelos projetos originais, preservados sob suas próprias licenças.")
                     .size(13).color(theme::TEXT_MUTED),
                 navigate("Licenças e créditos de terceiros", LegalPage::ThirdParty),
                 self.localized_text("Informações legais").size(18),
@@ -266,12 +266,8 @@ mod tests {
     }
 
     #[test]
-    fn legal_navigation_keeps_setup_state_and_documents_work_in_both_languages() {
-        let mut app = App {
-            first_run: true,
-            settings_open: true,
-            ..App::default()
-        };
+    fn legal_navigation_keeps_state_and_documents_work_in_both_languages() {
+        let mut app = App::default();
         for language in Language::ALL {
             app.config.language = language;
             for page in [
@@ -299,8 +295,6 @@ mod tests {
         assert_eq!(app.legal_text_page, 0);
         let _ = app.update(Message::LegalPage(None));
         assert!(app.legal_page.is_none());
-        assert!(app.first_run);
-        assert!(app.settings_open);
         assert!(
             LegalPage::Notice
                 .content(Language::Portuguese)
