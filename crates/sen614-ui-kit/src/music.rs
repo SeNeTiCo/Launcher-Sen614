@@ -102,6 +102,12 @@ impl Music {
         }
     }
 
+    /// Silences this instance while keeping it controllable by its owner.
+    pub fn disable(&mut self) {
+        self.pause();
+        self.muted = true;
+    }
+
     /// Stops playback and removes the temporary media file before app exit.
     pub fn shutdown(&mut self) {
         self.pause();

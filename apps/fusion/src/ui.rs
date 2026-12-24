@@ -52,6 +52,7 @@ impl Tab {
 
 struct FusionApp {
     music: music::Music,
+    music_enabled: bool,
     transition: transition::Transition,
     tab: Tab,
     last_port: Tab,
@@ -163,6 +164,7 @@ impl Default for FusionApp {
             .unwrap_or_default();
         let mut app = Self {
             music: music::Music::default(),
+            music_enabled: true,
             transition: transition::Transition::default(),
             tab: Tab::Xmem,
             last_port: Tab::Xmem,
@@ -215,6 +217,17 @@ fn fallback_status() -> StatusInfo {
 }
 
 impl FusionApp {
+    fn with_music(music_enabled: bool) -> Self {
+        let mut app = Self {
+            music_enabled,
+            ..Self::default()
+        };
+        if !music_enabled {
+            app.music.disable();
+        }
+        app
+    }
+
     fn select_tab(&mut self, tab: Tab) {
         if self.tab.is_port() {
             self.last_port = self.tab;
@@ -921,7 +934,9 @@ impl FusionApp {
                 Task::none()
             }
             Message::ToggleMusic => {
-                self.music.toggle();
+                if self.music_enabled {
+                    self.music.toggle();
+                }
                 Task::none()
             }
             Message::Close => {
@@ -972,24 +987,29 @@ impl FusionApp {
     }
 
     fn view_top_bar(&self) -> Element<'_, Message> {
-        let mute = button(
-            container(icons::icon(if self.music.muted {
-                "speaker-muted"
-            } else {
-                "speaker"
-            }))
-            .center_x(Length::Fill)
-            .center_y(Length::Fill),
-        )
-        .width(44)
-        .height(44)
-        .padding(10)
-        .on_press(Message::ToggleMusic)
-        .style(|theme, status| {
-            let mut style = theme::secondary_button(theme, status);
-            style.border.radius = 22.0.into();
-            style
-        });
+        let mute: Element<'_, Message> = if self.music_enabled {
+            button(
+                container(icons::icon(if self.music.muted {
+                    "speaker-muted"
+                } else {
+                    "speaker"
+                }))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill),
+            )
+            .width(44)
+            .height(44)
+            .padding(10)
+            .on_press(Message::ToggleMusic)
+            .style(|theme, status| {
+                let mut style = theme::secondary_button(theme, status);
+                style.border.radius = 22.0.into();
+                style
+            })
+            .into()
+        } else {
+            Space::new().width(44).height(44).into()
+        };
         let compatibility = button(icons::label::<Message>(
             "check",
             "Compatibilidade".into(),
@@ -2091,12 +2111,22 @@ fn detail_card<'a>(title: String, items: &'a [String], item_color: Color) -> Ele
 }
 
 pub fn run() -> Result<(), String> {
+    run_with_music(true)
+}
+
+pub fn run_without_music() -> Result<(), String> {
+    run_with_music(false)
+}
+
+fn run_with_music(play_music: bool) -> Result<(), String> {
     let _config = crate::settings::load()
         .map_err(|error| format!("Falha ao carregar configuração do Fusion: {error}"))?;
     iced::application(
-        || {
-            let mut app = FusionApp::default();
-            app.music.start();
+        move || {
+            let mut app = FusionApp::with_music(play_music);
+            if play_music {
+                app.music.start();
+            }
             app
         },
         FusionApp::update,
@@ -2122,6 +2152,22 @@ pub fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launched_from_hermes_keeps_fusion_music_disabled() {
+        let mut app = FusionApp::with_music(false);
+        assert!(!app.music_enabled);
+        assert!(app.music.muted);
+        let _ = app.update(Message::ToggleMusic);
+        assert!(app.music.muted);
+    }
+
+    #[test]
+    fn standalone_fusion_keeps_music_enabled() {
+        let app = FusionApp::with_music(true);
+        assert!(app.music_enabled);
+        assert!(!app.music.muted);
+    }
 
     #[test]
     fn ports_cycle_with_wraparound() {

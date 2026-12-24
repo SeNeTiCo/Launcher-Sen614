@@ -3,7 +3,9 @@ use std::process::ExitCode;
 use sen614_fusion::{paths, preflight, ui};
 
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    let no_music = args.iter().any(|arg| arg == "--no-music");
+    args.retain(|arg| arg != "--no-music");
     if args.len() == 1 && args[0] == "--version" {
         println!("Sen614 Fusion {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
@@ -208,7 +210,12 @@ fn main() -> ExitCode {
         };
     }
     if args.is_empty() {
-        return match ui::run() {
+        let result = if no_music {
+            ui::run_without_music()
+        } else {
+            ui::run()
+        };
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{error}");

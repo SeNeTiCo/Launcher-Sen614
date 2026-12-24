@@ -9,6 +9,8 @@ use std::{
 
 pub const FUSION_BINARY: &str = "sen614-fusion";
 pub const FUSION_APP_ID: &str = "io.github.senetico.Sen614";
+/// Fusion opened from Hermes stays silent so only Hermes' music plays.
+pub const FUSION_NO_MUSIC_ARG: &str = "--no-music";
 
 /// Builds the command used to open Fusion.
 ///
@@ -25,11 +27,14 @@ fn launch_command(current_exe: &Path, inside_flatpak: bool) -> Result<Command> {
             "run",
             &format!("--command={FUSION_BINARY}"),
             FUSION_APP_ID,
+            FUSION_NO_MUSIC_ARG,
         ]);
         return Ok(command);
     }
     let sibling = sibling_binary(current_exe)?;
-    Ok(processes::command(sibling))
+    let mut command = processes::command(sibling);
+    command.arg(FUSION_NO_MUSIC_ARG);
+    Ok(command)
 }
 
 fn sibling_binary(current_exe: &Path) -> Result<PathBuf> {
@@ -78,6 +83,11 @@ mod tests {
 
         let command = launch_command(&hermes, false).unwrap();
         assert_eq!(command.get_program(), fusion.as_os_str());
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args, [FUSION_NO_MUSIC_ARG]);
 
         std::fs::remove_file(&fusion).unwrap();
         assert!(launch_command(&hermes, false).is_err());
@@ -99,7 +109,8 @@ mod tests {
                 "/usr/bin/flatpak",
                 "run",
                 "--command=sen614-fusion",
-                "io.github.senetico.Sen614"
+                "io.github.senetico.Sen614",
+                FUSION_NO_MUSIC_ARG,
             ]
         );
     }
