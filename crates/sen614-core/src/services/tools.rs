@@ -174,10 +174,22 @@ pub fn ensure_radicle(progress: &dyn Fn(&str), log: &Path) -> Result<PathBuf> {
     radicle_bin_dir()
 }
 
+/// Downloads the pinned `rustup-init` binary if missing and returns its path.
+pub fn ensure_rustup_init(progress: &dyn Fn(&str), log: &Path) -> Result<PathBuf> {
+    let dir = install_tool("rustup", progress, log)?;
+    let rustup_init = dir.join("rustup-init");
+    if !rustup_init.is_file() {
+        return Err(LauncherError::Validation(
+            "Ferramenta rustup não contém rustup-init".into(),
+        ));
+    }
+    Ok(rustup_init)
+}
+
 /// Downloads `rustup-init` if missing and initializes the managed Cargo/Rustup
 /// homes. Returns the managed `cargo/bin` directory.
 pub fn ensure_rustup(progress: &dyn Fn(&str), log: &Path) -> Result<PathBuf> {
-    let dir = install_tool("rustup", progress, log)?;
+    let rustup_init = ensure_rustup_init(progress, log)?;
     let cargo_home = paths::cargo_home();
     let rustup_home = paths::rustup_home();
     let cargo_bin = cargo_home.join("bin");
@@ -185,7 +197,6 @@ pub fn ensure_rustup(progress: &dyn Fn(&str), log: &Path) -> Result<PathBuf> {
         fs::create_dir_all(&cargo_home).map_err(|e| LauncherError::io(&cargo_home, e))?;
         fs::create_dir_all(&rustup_home).map_err(|e| LauncherError::io(&rustup_home, e))?;
         progress("Preparando Rustup/Cargo");
-        let rustup_init = dir.join("rustup-init");
         let mut command = host::env_command(
             &rustup_init,
             &[
