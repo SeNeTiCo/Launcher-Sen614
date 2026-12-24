@@ -4,5 +4,6 @@ pub mod paths;
 pub mod ports;
 pub mod preflight;
 pub mod scripts;
+pub mod settings;
 pub mod tools;
 pub mod ui;

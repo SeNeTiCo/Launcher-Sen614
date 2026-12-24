@@ -169,7 +169,10 @@ pub fn load_config(status: &StatusInfo) -> Result<XmemConfig> {
 }
 
 pub fn save_config(config: &XmemConfig) -> Result<()> {
-    config.save(&config_path())
+    let mut port_config = config.clone();
+    // The game directory is global (Fusion settings), never persisted per port.
+    port_config.game_directory = None;
+    port_config.save(&config_path())
 }
 
 pub fn set_console(profile: crate::ports::ConsoleProfile) -> Result<XmemConfig> {
@@ -178,16 +181,6 @@ pub fn set_console(profile: crate::ports::ConsoleProfile) -> Result<XmemConfig> 
     config.set_console_profile(profile)?;
     save_config(&config)?;
     Ok(config)
-}
-
-pub fn select_game(directory: &Path) -> Result<(Game, XmemConfig)> {
-    let game = game::validate(directory)?;
-    let status = status()?;
-    let mut config = load_config(&status)?;
-    config.game_directory = Some(game.directory.clone());
-    config.validate()?;
-    save_config(&config)?;
-    Ok((game, config))
 }
 
 fn active_scopes() -> Result<String> {
@@ -431,11 +424,12 @@ pub fn launch(mode: RunMode, progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     git::validate_revision(&checkout, &state.current.commit)?;
     artifacts::validate(&checkout)?;
     let config = load_config(&status)?;
-    let game_dir = config
-        .game_directory
-        .as_ref()
-        .ok_or_else(|| LauncherError::Validation("Selecione a pasta do jogo".into()))?;
-    let game = game::validate(game_dir)?;
+    let game_dir = crate::settings::game_directory()?.ok_or_else(|| {
+        LauncherError::Validation(
+            "Configure a pasta do jogo em Configurações antes de jogar.".into(),
+        )
+    })?;
+    let game = game::validate(&game_dir)?;
     if let Some(save_dir) = &config.save_data_directory {
         saves::validate(save_dir, game.title_id)?;
     }

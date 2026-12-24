@@ -415,12 +415,10 @@ pub fn select_manual(path: &Path) -> Result<PathBuf> {
     require_idle()?;
     let _lock = processes::exclusive_lock(&xmem_root.join("install.lock"))?;
     let package = validate_manual(path)?;
-    let xmem_status = xmem::status()?;
-    let xmem_config = xmem::load_config(&xmem_status)?;
-    if let Some(game) = &xmem_config.game_directory
+    if let Some(game) = crate::settings::game_directory()?
         && game.exists()
     {
-        check_separate(&package, game)?;
+        check_separate(&package, &game)?;
     }
     let mut config = contract::load_configuration(&xmem_root)?;
     let managed = contract::package_path(&xmem_root, &contract::load_state(&xmem_root)?.current)?;
@@ -446,13 +444,10 @@ pub fn select_save(path: &Path) -> Result<PathBuf> {
     };
     require_idle()?;
     let _lock = processes::exclusive_lock(&xmem_root.join("install.lock"))?;
-    let xmem_status = xmem::status()?;
-    let xmem_config = xmem::load_config(&xmem_status)?;
-    let game_dir = xmem_config
-        .game_directory
-        .as_deref()
-        .ok_or_else(|| LauncherError::Validation("Selecione primeiro a pasta do jogo".into()))?;
-    let game = crate::ports::xmem::game::validate(game_dir)?;
+    let game_dir = crate::settings::game_directory()?.ok_or_else(|| {
+        LauncherError::Validation("Configure a pasta do jogo em Configurações primeiro.".into())
+    })?;
+    let game = crate::ports::xmem::game::validate(&game_dir)?;
     let save = saves::validate(path, game.title_id)?;
     check_separate(&save, &game.directory)?;
     let mut config = contract::load_configuration(&xmem_root)?;
@@ -505,13 +500,12 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     };
     require_idle()?;
     let _lock = processes::exclusive_lock(&xmem_root.join("install.lock"))?;
-    let xmem_status = xmem::status()?;
-    let xmem_config = xmem::load_config(&xmem_status)?;
-    let game_dir = xmem_config
-        .game_directory
-        .as_ref()
-        .ok_or_else(|| LauncherError::Validation("Selecione a pasta do jogo".into()))?;
-    let game = crate::ports::xmem::game::validate(game_dir)?;
+    let game_dir = crate::settings::game_directory()?.ok_or_else(|| {
+        LauncherError::Validation(
+            "Configure a pasta do jogo em Configurações antes de jogar.".into(),
+        )
+    })?;
+    let game = crate::ports::xmem::game::validate(&game_dir)?;
 
     let pilot_fallback = if status()?.installed {
         None

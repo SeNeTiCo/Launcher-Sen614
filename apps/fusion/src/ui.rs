@@ -1,6 +1,6 @@
 use std::{
     collections::VecDeque,
-    path::Path,
+    path::{Path, PathBuf},
     sync::mpsc::{self, Receiver},
     time::Duration,
 };
@@ -9,7 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
-use sen614_ui_kit::theme;
+use sen614_ui_kit::{icons, theme};
 
 use crate::{
     ports::{
@@ -43,6 +43,11 @@ struct FusionApp {
     xmem_logs: VecDeque<String>,
     xmem_rx: Option<Receiver<XmemEvent>>,
     xmem_confirm: Option<(Vec<String>, Vec<String>)>,
+    game_directory: Option<PathBuf>,
+    settings_open: bool,
+    settings_busy: bool,
+    settings_status: String,
+    settings_rx: Option<Receiver<Result<(String, String), String>>>,
     larp_status: Option<larp::StatusInfo>,
     larp_manual_input: String,
     larp_save_input: String,
@@ -101,6 +106,8 @@ enum Message {
     CancelLarpInstall,
     PlayLarp,
     RollbackLarp,
+    OpenSettings,
+    CloseSettings,
     Close,
 }
 
@@ -111,11 +118,13 @@ impl Default for FusionApp {
             .as_ref()
             .and_then(|status| xmem::load_config(status).ok())
             .unwrap_or_default();
-        let game_input = config
+        let global_config = crate::settings::load().unwrap_or_default();
+        let game_input = global_config
             .game_directory
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
+        let game_directory = global_config.game_directory;
         let save_input = config
             .save_data_directory
             .as_ref()
@@ -136,6 +145,11 @@ impl Default for FusionApp {
             xmem_logs: VecDeque::new(),
             xmem_rx: None,
             xmem_confirm: None,
+            game_directory,
+            settings_open: false,
+            settings_busy: false,
+            settings_status: String::new(),
+            settings_rx: None,
             larp_status: larp::status().ok(),
             larp_manual_input: String::new(),
             larp_save_input: String::new(),
@@ -181,11 +195,6 @@ impl FusionApp {
         match xmem::status() {
             Ok(status) => {
                 if let Ok(config) = xmem::load_config(&status) {
-                    self.game_input = config
-                        .game_directory
-                        .as_ref()
-                        .map(|path| path.display().to_string())
-                        .unwrap_or_default();
                     self.save_input = config
                         .save_data_directory
                         .as_ref()
@@ -198,6 +207,14 @@ impl FusionApp {
             Err(error) => {
                 self.xmem_status_line = format!("Erro ao consultar Xmem: {error}");
             }
+        }
+    }
+
+    fn game_path_text(&self) -> String {
+        match &self.game_directory {
+            Some(path) => format!("Pasta do jogo: {}", path.display()),
+            None => "Pasta do jogo não configurada — abra Configurações no canto superior direito."
+                .into(),
         }
     }
 
@@ -378,6 +395,23 @@ impl FusionApp {
                         Err(error) => self.error = Some(error),
                     }
                 }
+                let settings_result = self.settings_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+                if let Some(result) = settings_result {
+                    self.settings_rx = None;
+                    self.settings_busy = false;
+                    match result {
+                        Ok((message, path)) => {
+                            self.settings_status = message;
+                            self.game_input = path;
+                            self.game_directory = crate::settings::game_directory().ok().flatten();
+                            self.refresh_xmem();
+                            self.refresh_larp();
+                        }
+                        Err(error) => {
+                            self.settings_status = format!("Erro: {error}");
+                        }
+                    }
+                }
                 let mut events = Vec::new();
                 if let Some(rx) = &self.xmem_rx {
                     while let Ok(event) = rx.try_recv() {
@@ -477,20 +511,35 @@ impl FusionApp {
                 Task::none()
             }
             Message::ValidateGame => {
+                if self.settings_busy {
+                    return Task::none();
+                }
                 let input = self.game_input.trim().to_string();
-                self.start_xmem_task("Validando pasta do jogo…", move |_report, tx| {
-                    let result = xmem::select_game(Path::new(&input))
+                if input.is_empty() {
+                    self.settings_status = "Informe a pasta do jogo.".into();
+                    return Task::none();
+                }
+                let (tx, rx) = mpsc::channel();
+                self.settings_rx = Some(rx);
+                self.settings_busy = true;
+                self.settings_status = "Validando pasta do jogo…".into();
+                std::thread::spawn(move || {
+                    let result = crate::settings::set_game_directory(Path::new(&input))
                         .map(|(game, _)| {
-                            format!("Pasta do jogo validada (TitleId {:08X}).", game.title_id)
+                            (
+                                format!("Pasta do jogo validada (TitleId {:08X}).", game.title_id),
+                                input.clone(),
+                            )
                         })
                         .map_err(|error| error.to_string());
-                    let _ = tx.send(XmemEvent::Done(result));
+                    let _ = tx.send(result);
                 });
                 Task::none()
             }
             Message::SaveSaveDirectory => {
                 let input = self.save_input.trim().to_string();
                 let status = self.xmem_status.clone().unwrap_or_else(fallback_status);
+                let global_game = self.game_directory.clone();
                 self.start_xmem_task("Validando pasta de saves…", move |_report, tx| {
                     let result = (|| {
                         let mut config =
@@ -501,8 +550,9 @@ impl FusionApp {
                             Some(std::path::PathBuf::from(&input))
                         };
                         if let Some(path) = &value {
-                            let game_dir = config.game_directory.as_ref().ok_or_else(|| {
-                                "Valide a pasta do jogo antes de salvar os saves.".to_string()
+                            let game_dir = global_game.as_ref().ok_or_else(|| {
+                                "Configure a pasta do jogo em Configurações antes de salvar os saves."
+                                    .to_string()
                             })?;
                             let game = crate::ports::xmem::game::validate(game_dir)
                                 .map_err(|error| error.to_string())?;
@@ -517,6 +567,19 @@ impl FusionApp {
                     .map_err(|error: String| error);
                     let _ = tx.send(XmemEvent::Done(result));
                 });
+                Task::none()
+            }
+            Message::OpenSettings => {
+                if self.xmem_confirm.is_none() && self.larp_confirm.is_none() {
+                    self.settings_open = true;
+                    self.settings_status.clear();
+                }
+                Task::none()
+            }
+            Message::CloseSettings => {
+                if !self.settings_busy {
+                    self.settings_open = false;
+                }
                 Task::none()
             }
             Message::InstallXmem => {
@@ -709,6 +772,9 @@ impl FusionApp {
         if let Some((packages, tools)) = &self.larp_confirm {
             return self.view_confirm_larp_install(packages, tools);
         }
+        if self.settings_open {
+            return self.view_settings();
+        }
         let status = if self.tab == Tab::Preflight {
             self.report.as_ref().map(|report| report.status)
         } else {
@@ -796,6 +862,14 @@ impl FusionApp {
                 })
                 .on_press(Message::SelectTab(target))
         };
+        let settings_button = button(icons::label::<Message>(
+            "settings",
+            "Configurações".into(),
+            12,
+        ))
+        .padding([8, 14])
+        .style(theme::secondary_button)
+        .on_press(Message::OpenSettings);
         let header = row![
             column![
                 text("Sen614 Fusion").size(28).color(theme::TEXT_PRIMARY),
@@ -806,6 +880,8 @@ impl FusionApp {
             .spacing(4),
             Space::new().width(Length::Fill),
             badge,
+            Space::new().width(8),
+            settings_button,
         ]
         .align_y(Alignment::Center);
         let tabs = row![
@@ -977,8 +1053,14 @@ impl FusionApp {
         let status = self.xmem_status.clone().unwrap_or_else(fallback_status);
         let installed = status.installed();
         let idle = !self.xmem_busy;
+        let game_configured = self.game_directory.is_some();
 
         let info = if installed {
+            let game_color = if game_configured {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::ACCENT_PURPLE
+            };
             column![
                 text(format!(
                     "Xmem pronto — {}",
@@ -986,6 +1068,7 @@ impl FusionApp {
                 ))
                 .size(17)
                 .color(theme::ACCENT_LIME),
+                text(self.game_path_text()).size(12).color(game_color),
                 text("Resolução, qualidade e demais gráficos continuam no menu do próprio Xmem.")
                     .size(12)
                     .color(theme::TEXT_MUTED),
@@ -1008,21 +1091,10 @@ impl FusionApp {
         );
 
         if installed {
-            let game_input = text_input("Pasta do jogo", &self.game_input)
-                .padding(10)
-                .on_input(Message::GameInput);
-            let validate_game = button(text("Validar pasta").size(13))
-                .padding([10, 14])
-                .style(theme::purple_button);
-            let validate_game = if idle {
-                validate_game.on_press(Message::ValidateGame)
-            } else {
-                validate_game
-            };
             let save_input = text_input("Automático (padrão do Xmem)", &self.save_input)
                 .padding(10)
                 .on_input(Message::SaveInput);
-            let save_saves = button(text("Salvar pasta de saves").size(13))
+            let save_saves = button(text("Salvar").size(13))
                 .padding([10, 14])
                 .style(theme::secondary_button);
             let save_saves = if idle {
@@ -1063,12 +1135,6 @@ impl FusionApp {
                         text("Configuração do Xmem")
                             .size(15)
                             .color(theme::TEXT_PRIMARY),
-                        text("Pasta do jogo").size(13).color(theme::TEXT_PRIMARY),
-                        game_input,
-                        validate_game,
-                        text("A mesma pasta do jogo é usada pelo larp-xmem.")
-                            .size(11)
-                            .color(theme::TEXT_MUTED),
                         text("Pasta de saves (opcional — vazio usa o padrão do Xmem)")
                             .size(13)
                             .color(theme::TEXT_PRIMARY),
@@ -1086,7 +1152,7 @@ impl FusionApp {
             let play = button(text("Jogar (Xmem)").size(15))
                 .padding([12, 18])
                 .style(theme::play_button);
-            let play = if idle {
+            let play = if idle && game_configured {
                 play.on_press(Message::PlayXmem)
             } else {
                 play
@@ -1107,8 +1173,16 @@ impl FusionApp {
             } else {
                 rollback
             };
+            let mut actions = column![row![play, update, rollback].spacing(10)].spacing(6);
+            if !game_configured {
+                actions = actions.push(
+                    text("Abra Configurações no canto superior direito e valide a pasta do jogo para liberar o botão Jogar.")
+                        .size(12)
+                        .color(theme::ACCENT_PURPLE),
+                );
+            }
             body = body.push(
-                container(row![play, update, rollback].spacing(10))
+                container(actions)
                     .padding(16)
                     .width(Length::Fill)
                     .style(theme::card),
@@ -1162,7 +1236,7 @@ impl FusionApp {
         mut body: iced::widget::Column<'a, Message>,
     ) -> iced::widget::Column<'a, Message> {
         let idle = !self.larp_busy;
-        let game_configured = self.xmem_config.game_directory.is_some();
+        let game_configured = self.game_directory.is_some();
         if let Some(status) = &self.larp_status {
             if !status.xmem_available() {
                 body = body.push(
@@ -1183,6 +1257,11 @@ impl FusionApp {
                 } else {
                     "Usando a instalação do Fusion."
                 };
+                let game_color = if game_configured {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::ACCENT_PURPLE
+                };
                 body = body.push(
                     container(
                         column![
@@ -1190,6 +1269,7 @@ impl FusionApp {
                                 .size(17)
                                 .color(theme::ACCENT_LIME),
                             text(source_text).size(12).color(theme::TEXT_MUTED),
+                            text(self.game_path_text()).size(12).color(game_color),
                             text("Resolução, qualidade e demais gráficos continuam no menu do próprio larp-xmem.")
                                 .size(12)
                                 .color(theme::TEXT_MUTED),
@@ -1200,18 +1280,6 @@ impl FusionApp {
                     .width(Length::Fill)
                     .style(theme::card),
                 );
-
-                let game_input = text_input("Pasta do jogo", &self.game_input)
-                    .padding(10)
-                    .on_input(Message::GameInput);
-                let validate_game = button(text("Validar pasta").size(13))
-                    .padding([10, 14])
-                    .style(theme::purple_button);
-                let validate_game = if idle {
-                    validate_game.on_press(Message::ValidateGame)
-                } else {
-                    validate_game
-                };
 
                 let save_input =
                     text_input("Automático (padrão do larp-xmem)", &self.larp_save_input)
@@ -1252,12 +1320,6 @@ impl FusionApp {
                             text("Configuração do larp-xmem")
                                 .size(15)
                                 .color(theme::TEXT_PRIMARY),
-                            text("Pasta do jogo").size(13).color(theme::TEXT_PRIMARY),
-                            game_input,
-                            validate_game,
-                            text("A mesma pasta do jogo usada pelo Xmem.")
-                                .size(11)
-                                .color(theme::TEXT_MUTED),
                             text("Pasta de saves (opcional)").size(13).color(theme::TEXT_PRIMARY),
                             save_input,
                             row![save_saves, clear_saves].spacing(8),
@@ -1295,7 +1357,7 @@ impl FusionApp {
                 let mut actions = column![play].spacing(6);
                 if !game_configured {
                     actions = actions.push(
-                        text("Configure a pasta do jogo acima para liberar o botão Jogar.")
+                        text("Abra Configurações no canto superior direito e valide a pasta do jogo para liberar o botão Jogar.")
                             .size(12)
                             .color(theme::ACCENT_PURPLE),
                     );
@@ -1418,7 +1480,7 @@ impl FusionApp {
                             text("larp-xmem não instalado")
                                 .size(17)
                                 .color(theme::TEXT_PRIMARY),
-                            text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é a configurada acima.")
+                            text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
                                 .size(12)
                                 .color(theme::TEXT_MUTED),
                             install,
@@ -1439,7 +1501,7 @@ impl FusionApp {
         } else if game_configured {
             "Tudo certo. Clique em Jogar para iniciar.".to_string()
         } else {
-            "Configure a pasta do jogo para liberar o botão Jogar.".to_string()
+            "Configure a pasta do jogo em Configurações para liberar o botão Jogar.".to_string()
         };
         status_card = status_card.push(text(status_text).size(13).color(theme::TEXT_PRIMARY));
         if self.larp_advanced {
@@ -1460,6 +1522,62 @@ impl FusionApp {
                 .width(Length::Fill)
                 .style(theme::card),
         )
+    }
+
+    fn view_settings<'a>(&'a self) -> Element<'a, Message> {
+        let validate = button(text("Validar e salvar").size(14))
+            .padding([10, 16])
+            .style(theme::purple_button);
+        let validate = if !self.settings_busy && !self.game_input.trim().is_empty() {
+            validate.on_press(Message::ValidateGame)
+        } else {
+            validate
+        };
+        let close = button(text("Fechar").size(14))
+            .padding([10, 14])
+            .style(theme::secondary_button);
+        let close = if self.settings_busy {
+            close
+        } else {
+            close.on_press(Message::CloseSettings)
+        };
+        let status = if self.settings_status.is_empty() {
+            "Informe a pasta que contém o jogo e clique em Validar e salvar.".to_string()
+        } else {
+            self.settings_status.clone()
+        };
+        let content = column![
+            row![
+                text("Configurações").size(22).color(theme::TEXT_PRIMARY),
+                Space::new().width(Length::Fill),
+                close,
+            ]
+            .align_y(Alignment::Center),
+            text("Pasta do jogo").size(15).color(theme::TEXT_PRIMARY),
+            text("Configuração global usada por todos os ports: Xmem, larp-xmem e futuros.")
+                .size(12)
+                .color(theme::TEXT_MUTED),
+            text_input("Caminho da pasta do jogo", &self.game_input)
+                .padding(10)
+                .on_input(Message::GameInput),
+            validate,
+            text(status).size(13).color(theme::TEXT_PRIMARY),
+            text("Cada port mantém a própria pasta de saves para evitar corrupção. Configure os saves na aba de cada port.")
+                .size(11)
+                .color(theme::TEXT_MUTED),
+        ]
+        .spacing(10);
+        let modal = container(content)
+            .padding(24)
+            .max_width(720)
+            .style(theme::modal_card);
+        container(modal)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::app_root)
+            .into()
     }
 
     fn view_confirm_larp_install<'a>(
@@ -1580,7 +1698,7 @@ fn detail_card<'a>(title: String, items: &'a [String], item_color: Color) -> Ele
 }
 
 pub fn run() -> Result<(), String> {
-    let _config = crate::config::load_or_init(&crate::paths::config_path())
+    let _config = crate::settings::load()
         .map_err(|error| format!("Falha ao carregar configuração do Fusion: {error}"))?;
     iced::application(FusionApp::default, FusionApp::update, FusionApp::view)
         .title("Sen614 Fusion — Experimental")

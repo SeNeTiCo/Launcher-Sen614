@@ -57,9 +57,14 @@ Data: 2026-12-24
 
 ## Perfil do console e configuração mínima
 
-O Fusion expõe apenas o que é necessário para o usuário leigo: pasta do
-jogo (compartilhada com o Xmem), pasta de saves opcional e perfil do console
-(`Series X` padrão ou `Series S`).
+O Fusion expõe apenas o que é necessário para o usuário leigo:
+
+- **Pasta do jogo global** no menu **Configurações** (canto superior direito),
+  compartilhada por todos os ports e migrada automaticamente do Xmem/v1 para
+  `~/.local/share/sen614-fusion/config.toml`.
+- **Pasta de saves por port**, opcional e com padrão automático, para evitar
+  misturar formatos diferentes.
+- **Perfil do console por port** (`Series X` padrão ou `Series S`).
 
 - No Xmem, o perfil vira `CONSOLE=series-x|series-s` na linha de comando do
   `run.sh`; Series S também ajusta os valores ocultos exigidos pela validação

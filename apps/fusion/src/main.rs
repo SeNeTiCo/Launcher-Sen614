@@ -113,12 +113,10 @@ fn main() -> ExitCode {
                 .root
                 .as_ref()
                 .ok_or_else(|| "Xmem não instalado".to_string())?;
-            let xmem_config = xmem::load_config(&xmem_status).map_err(|error| error.to_string())?;
-            let game_dir = xmem_config
-                .game_directory
-                .as_ref()
-                .ok_or_else(|| "Pasta do jogo não configurada no Xmem".to_string())?;
-            let game = xmem::game::validate(game_dir).map_err(|error| error.to_string())?;
+            let game_dir = sen614_fusion::settings::game_directory()
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| "Pasta do jogo não configurada em Configurações".to_string())?;
+            let game = xmem::game::validate(&game_dir).map_err(|error| error.to_string())?;
             let larp_config =
                 larp::contract::load_configuration(xmem_root).map_err(|error| error.to_string())?;
             let save =
@@ -169,11 +167,10 @@ fn main() -> ExitCode {
             xmem::git::validate_revision(checkout, commit).map_err(|error| error.to_string())?;
             xmem::artifacts::validate(checkout).map_err(|error| error.to_string())?;
             let config = xmem::load_config(&status).map_err(|error| error.to_string())?;
-            let game_dir = config
-                .game_directory
-                .as_ref()
-                .ok_or_else(|| "Pasta do jogo não configurada".to_string())?;
-            let game = xmem::game::validate(game_dir).map_err(|error| error.to_string())?;
+            let game_dir = sen614_fusion::settings::game_directory()
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| "Pasta do jogo não configurada em Configurações".to_string())?;
+            let game = xmem::game::validate(&game_dir).map_err(|error| error.to_string())?;
             if let Some(save_dir) = &config.save_data_directory {
                 xmem::saves::validate(save_dir, game.title_id)
                     .map_err(|error| error.to_string())?;

@@ -1,4 +1,8 @@
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,12 +15,14 @@ pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
 #[serde(default, deny_unknown_fields)]
 pub struct FusionConfig {
     pub schema_version: u32,
+    pub game_directory: Option<PathBuf>,
 }
 
 impl Default for FusionConfig {
     fn default() -> Self {
         Self {
             schema_version: FUSION_CONFIG_SCHEMA_VERSION,
+            game_directory: None,
         }
     }
 }
@@ -28,6 +34,15 @@ impl FusionConfig {
                 found: self.schema_version,
                 expected: FUSION_CONFIG_SCHEMA_VERSION,
             });
+        }
+        if self
+            .game_directory
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(LauncherError::Validation(
+                "A pasta do jogo precisa ser um caminho absoluto.".into(),
+            ));
         }
         Ok(())
     }
@@ -107,12 +122,25 @@ mod tests {
     fn config_roundtrip_and_invalid_values_are_rejected() {
         let dir = temporary("roundtrip");
         let path = dir.join("config.toml");
-        let config = FusionConfig::default();
+        let config = FusionConfig {
+            schema_version: 1,
+            game_directory: Some(PathBuf::from("/games/gta")),
+        };
         save(&path, &config).unwrap();
         assert_eq!(load(&path).unwrap(), config);
         assert!(FusionConfig::from_toml("schema_version = 2").is_err());
         assert!(FusionConfig::from_toml("unknown = 1").is_err());
+        assert!(
+            FusionConfig::from_toml("schema_version = 1\ngame_directory = \"relative/game\"")
+                .is_err()
+        );
         assert!(load_or_init(&path).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn older_config_without_game_directory_loads_with_none() {
+        let config = FusionConfig::from_toml("schema_version = 1").unwrap();
+        assert_eq!(config.game_directory, None);
     }
 }
