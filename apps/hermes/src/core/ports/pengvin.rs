@@ -1,7 +1,9 @@
 use crate::{
     core::{
         dependencies::{self, log_path},
-        ports::{InstallContext, PortAdapter, PortDependencies, PortInfo, PortStatus},
+        ports::{
+            DependencyProvider, InstallContext, PortAdapter, PortDependencies, PortInfo, PortStatus,
+        },
     },
     error::{LauncherError, Result},
     services::{host, paths, processes, tools},
@@ -40,6 +42,13 @@ pub struct PengVin;
 
 fn source_dir() -> PathBuf {
     paths::ports_dir().join("pengvin").join("PengVIn")
+}
+
+fn launcher_binary() -> PathBuf {
+    paths::host_xdg_data_home()
+        .join("PengVIn")
+        .join("current")
+        .join("pengvin")
 }
 
 fn executable(path: &Path) -> bool {
@@ -284,6 +293,15 @@ fn ensure_source(progress: &dyn Fn(&str)) -> Result<PathBuf> {
     }))
 }
 
+impl DependencyProvider for PengVin {
+    fn dependencies(&self) -> PortDependencies {
+        PortDependencies {
+            packages: PACKAGE_KEYS,
+            tools: TOOL_KEYS,
+        }
+    }
+}
+
 impl PortAdapter for PengVin {
     fn info(&self) -> PortInfo {
         PortInfo {
@@ -295,15 +313,8 @@ impl PortAdapter for PengVin {
         }
     }
 
-    fn dependencies(&self) -> PortDependencies {
-        PortDependencies {
-            packages: PACKAGE_KEYS,
-            tools: TOOL_KEYS,
-        }
-    }
-
     fn status(&self) -> Result<PortStatus> {
-        let launcher = paths::pengvin_binary();
+        let launcher = launcher_binary();
         if executable(&launcher) {
             Ok(PortStatus::Installed { launcher })
         } else {
@@ -352,5 +363,53 @@ impl PortAdapter for PengVin {
             .spawn()
             .map_err(|e| LauncherError::io(&launcher, e))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PACKAGE_KEYS;
+    use crate::services::packages::{self, DistroFamily};
+
+    #[test]
+    fn every_catalog_covers_the_pengvin_logical_dependencies() {
+        for family in [
+            DistroFamily::Fedora,
+            DistroFamily::Debian,
+            DistroFamily::Arch,
+            DistroFamily::OpenSuse,
+        ] {
+            let catalog = packages::catalog(family).unwrap();
+            let expanded = catalog.expand(PACKAGE_KEYS).unwrap();
+            assert!(!expanded.is_empty());
+            assert!(
+                expanded
+                    .iter()
+                    .all(|name| catalog.allowlist().contains(name))
+            );
+        }
+    }
+
+    #[test]
+    fn every_catalog_has_the_optional_pengvin_tools() {
+        for family in [
+            DistroFamily::Fedora,
+            DistroFamily::Debian,
+            DistroFamily::Arch,
+            DistroFamily::OpenSuse,
+        ] {
+            let catalog = packages::catalog(family).unwrap();
+            let packages = catalog.expand(&["pengvin_extras"]).unwrap();
+            assert!(
+                packages.iter().any(|name| name == "spirv-tools"),
+                "{family:?}"
+            );
+            assert!(
+                packages
+                    .iter()
+                    .any(|name| name == "patch" || name == "base-devel"),
+                "{family:?}"
+            );
+        }
     }
 }

@@ -5,9 +5,8 @@ use std::{
 };
 
 use victory_xmem_launcher::{
+    config::{ConfigStore, LauncherConfig, MAX_CONFIG_BYTES},
     error::LauncherError,
-    models::config::{LauncherConfig, MAX_CONFIG_BYTES},
-    services::storage::ConfigStore,
 };
 
 static NEXT_TEST: AtomicU64 = AtomicU64::new(0);

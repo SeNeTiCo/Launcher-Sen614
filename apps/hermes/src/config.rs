@@ -1,3 +1,9 @@
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::{LauncherError, Result};
@@ -59,5 +65,37 @@ impl LauncherConfig {
             return Err(LauncherError::ConfigTooLarge(MAX_CONFIG_BYTES));
         }
         Ok(text)
+    }
+}
+
+pub struct ConfigStore {
+    path: PathBuf,
+}
+
+impl ConfigStore {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    /// A missing file returns defaults without creating files.
+    pub fn load(&self) -> Result<LauncherConfig> {
+        let file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(LauncherConfig::default());
+            }
+            Err(error) => return Err(LauncherError::io(&self.path, error)),
+        };
+        let mut text = String::new();
+        file.take((MAX_CONFIG_BYTES + 1) as u64)
+            .read_to_string(&mut text)
+            .map_err(|error| LauncherError::io(&self.path, error))?;
+        LauncherConfig::from_toml(&text)
+    }
+
+    /// Writes a new file next to the destination before atomically replacing it.
+    pub fn save(&self, config: &LauncherConfig) -> Result<()> {
+        let text = config.to_toml()?;
+        crate::services::storage::write_text(Path::new(&self.path), &text)
     }
 }

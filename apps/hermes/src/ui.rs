@@ -8,11 +8,10 @@ mod view;
 mod worker;
 
 use crate::{
+    config::{ConfigStore, LauncherConfig},
     core::ports::{self, PortAdapter, PortStatus},
-    models::config::LauncherConfig,
     services::{
         host, paths,
-        storage::ConfigStore,
         updater::{self, UpdateInfo},
     },
 };

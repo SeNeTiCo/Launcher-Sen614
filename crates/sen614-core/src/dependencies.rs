@@ -1,5 +1,4 @@
 use crate::{
-    core::ports::PortAdapter,
     error::{LauncherError, Result},
     services::{
         packages::{self, PackageManager},
@@ -7,6 +6,16 @@ use crate::{
     },
 };
 use std::{fs, path::PathBuf};
+
+#[derive(Debug, Clone, Copy)]
+pub struct PortDependencies {
+    pub packages: &'static [&'static str],
+    pub tools: &'static [&'static str],
+}
+
+pub trait DependencyProvider {
+    fn dependencies(&self) -> PortDependencies;
+}
 
 pub fn log_path() -> PathBuf {
     paths::logs_dir().join("install.log")
@@ -21,7 +30,7 @@ pub struct InstallPlan {
 
 /// Performs a full pre-install scan: distro support, missing packages
 /// (including virtual provides) and missing user-space tools.
-pub fn plan(port: &dyn PortAdapter) -> Result<InstallPlan> {
+pub fn plan<P: DependencyProvider + ?Sized>(port: &P) -> Result<InstallPlan> {
     let dependencies = port.dependencies();
     let missing_tools: Vec<String> = dependencies
         .tools
@@ -52,7 +61,11 @@ pub fn plan(port: &dyn PortAdapter) -> Result<InstallPlan> {
 
 /// Runs the shared dependency pipeline: distro packages (with explicit
 /// authorization) followed by user-space tools downloaded with pinned hashes.
-pub fn ensure(port: &dyn PortAdapter, authorized: bool, progress: &dyn Fn(&str)) -> Result<()> {
+pub fn ensure<P: DependencyProvider + ?Sized>(
+    port: &P,
+    authorized: bool,
+    progress: &dyn Fn(&str),
+) -> Result<()> {
     let dependencies = port.dependencies();
     let Some(manager) = PackageManager::detect()? else {
         return Err(LauncherError::Validation(

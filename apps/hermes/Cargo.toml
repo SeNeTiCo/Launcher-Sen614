@@ -1,0 +1,22 @@
+[package]
+name = "victory-xmem-launcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Instalador de dependências e ports com launchers próprios (PengVIn e futuros)"
+license.workspace = true
+
+[features]
+# Local-only developer tools. The implementation lives in the ignored
+# apps/hermes/src/ui/devtools/ directory and is never part of release builds.
+devtools = []
+
+[dependencies]
+sen614-core.workspace = true
+iced.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

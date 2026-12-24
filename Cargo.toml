@@ -1,18 +1,16 @@
-[package]
-name = "victory-xmem-launcher"
+[workspace]
+resolver = "3"
+members = ["crates/sen614-core", "apps/hermes"]
+default-members = ["apps/hermes"]
+
+[workspace.package]
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.100"
-publish = false
-description = "Instalador de dependências e ports com launchers próprios (PengVIn e futuros)"
 license = "Apache-2.0"
 
-[features]
-# Local-only developer tools. The implementation lives in the ignored
-# src/ui/devtools/ directory and is never part of release builds.
-devtools = []
-
-[dependencies]
+[workspace.dependencies]
+sen614-core = { path = "crates/sen614-core" }
 iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "fira-sans", "image", "svg", "tokio", "x11", "wayland"] }
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -20,10 +18,10 @@ serde_json = "=1.0.157"
 thiserror = "=2.0.21"
 toml = "=1.2.2"
 
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
 [profile.release]

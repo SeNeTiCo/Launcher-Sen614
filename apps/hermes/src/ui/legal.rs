@@ -31,8 +31,8 @@ impl LegalPage {
     fn content(self, language: Language) -> &'static str {
         let document = match self {
             Self::About => "",
-            Self::AppLicense => include_str!("../../LICENSE"),
-            Self::Notice => include_str!("../../NOTICE"),
+            Self::AppLicense => include_str!("../../../../LICENSE"),
+            Self::Notice => include_str!("../../../../NOTICE"),
             Self::ThirdParty => {
                 return match language {
                     Language::Portuguese => {
@@ -43,9 +43,9 @@ impl LegalPage {
                     }
                 };
             }
-            Self::ThirdPartyFull => include_str!("../../THIRD_PARTY_LICENSES.txt"),
-            Self::Terms => include_str!("../../TERMS_OF_USE.md"),
-            Self::Disclaimer => include_str!("../../DISCLAIMER.md"),
+            Self::ThirdPartyFull => include_str!("../../../../THIRD_PARTY_LICENSES.txt"),
+            Self::Terms => include_str!("../../../../TERMS_OF_USE.md"),
+            Self::Disclaimer => include_str!("../../../../DISCLAIMER.md"),
         };
         match document.split_once("\n<!-- ENGLISH -->\n") {
             Some((portuguese, english)) => match language {
@@ -80,7 +80,7 @@ fn split_notice(document: &str) -> Vec<&str> {
 
 pub(super) fn full_notice_pages() -> &'static [&'static str] {
     static PAGES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    PAGES.get_or_init(|| split_notice(include_str!("../../THIRD_PARTY_LICENSES.txt")))
+    PAGES.get_or_init(|| split_notice(include_str!("../../../../THIRD_PARTY_LICENSES.txt")))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(pages.concat(), input);
         assert_eq!(
             full_notice_pages().concat(),
-            include_str!("../../THIRD_PARTY_LICENSES.txt")
+            include_str!("../../../../THIRD_PARTY_LICENSES.txt")
         );
         assert!(
             full_notice_pages()

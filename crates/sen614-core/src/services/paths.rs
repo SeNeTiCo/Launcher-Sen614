@@ -55,11 +55,3 @@ pub fn config_path() -> PathBuf {
 pub fn host_xdg_data_home() -> PathBuf {
     home().join(".local/share")
 }
-
-/// Where PengVIn's own installer installs its binary.
-pub fn pengvin_binary() -> PathBuf {
-    host_xdg_data_home()
-        .join("PengVIn")
-        .join("current")
-        .join("pengvin")
-}

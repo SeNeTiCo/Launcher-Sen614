@@ -1440,13 +1440,12 @@ mod tests {
     use super::*;
     #[test]
     fn languages_roundtrip_and_old_configuration_defaults_to_portuguese() {
-        let config =
-            crate::models::config::LauncherConfig::from_toml("schema_version = 1").unwrap();
+        let config = crate::config::LauncherConfig::from_toml("schema_version = 1").unwrap();
         assert_eq!(config.language, Language::Portuguese);
         let mut config = config;
         config.language = Language::English;
         assert_eq!(
-            crate::models::config::LauncherConfig::from_toml(&config.to_toml().unwrap())
+            crate::config::LauncherConfig::from_toml(&config.to_toml().unwrap())
                 .unwrap()
                 .language,
             Language::English

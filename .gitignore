@@ -56,3 +56,4 @@
 
 # Local devtools implementation (never published)
 /src/ui/devtools/
+/apps/hermes/src/ui/devtools/

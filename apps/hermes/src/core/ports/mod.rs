@@ -1,4 +1,5 @@
 use crate::error::Result;
+pub use sen614_core::dependencies::{DependencyProvider, PortDependencies};
 use std::path::PathBuf;
 
 pub mod pengvin;
@@ -24,19 +25,12 @@ impl PortStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct PortDependencies {
-    pub packages: &'static [&'static str],
-    pub tools: &'static [&'static str],
-}
-
 pub struct InstallContext {
     pub authorized: bool,
 }
 
-pub trait PortAdapter: Send + Sync {
+pub trait PortAdapter: DependencyProvider + Send + Sync {
     fn info(&self) -> PortInfo;
-    fn dependencies(&self) -> PortDependencies;
     fn status(&self) -> Result<PortStatus>;
     fn install(&self, ctx: &InstallContext, progress: &dyn Fn(&str)) -> Result<String>;
     fn open(&self) -> Result<()>;
