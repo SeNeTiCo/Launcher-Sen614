@@ -106,6 +106,7 @@ enum Message {
     CancelLarpInstall,
     PlayLarp,
     RollbackLarp,
+    UpdateLarp,
     OpenSettings,
     CloseSettings,
     Close,
@@ -757,6 +758,13 @@ impl FusionApp {
                 );
                 Task::none()
             }
+            Message::UpdateLarp => {
+                self.start_larp_task("Atualizando larp-xmem…", |report, tx| {
+                    let result = larp::update(false, report).map_err(|error| error.to_string());
+                    let _ = tx.send(LarpEvent::Done(result));
+                });
+                Task::none()
+            }
             Message::Close => iced::exit(),
         }
     }
@@ -1406,6 +1414,17 @@ impl FusionApp {
                         use_manual,
                     ]
                     .spacing(8);
+                    if !status.manual {
+                        let update = button(text("Atualizar larp-xmem").size(13))
+                            .padding([10, 14])
+                            .style(theme::secondary_button);
+                        let update = if idle {
+                            update.on_press(Message::UpdateLarp)
+                        } else {
+                            update
+                        };
+                        advanced = advanced.push(update);
+                    }
                     if !status.manual && status.previous_version.is_some() {
                         let rollback = button(text("Restaurar versão anterior").size(13))
                             .padding([10, 14])

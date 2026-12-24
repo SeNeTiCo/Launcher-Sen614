@@ -32,7 +32,7 @@ use super::{
     runtime,
 };
 
-const EXTRACT: &str = r#"
+pub(crate) const EXTRACT: &str = r#"
 import pathlib, stat, sys, zipfile
 
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -102,7 +102,7 @@ impl StatusInfo {
     }
 }
 
-fn xmem_context() -> Result<Option<(PathBuf, xmem::Source)>> {
+pub(crate) fn xmem_context() -> Result<Option<(PathBuf, xmem::Source)>> {
     let status = xmem::status()?;
     Ok(status.root.zip(status.source))
 }
@@ -162,7 +162,7 @@ pub fn status() -> Result<StatusInfo> {
     })
 }
 
-fn validate_package(version_dir: &Path, digest: &str) -> Result<()> {
+pub(crate) fn validate_package(version_dir: &Path, digest: &str) -> Result<()> {
     let executable = version_dir.join("Larp/bin/larp.exe");
     if !executable.is_file() {
         return Err(LauncherError::Validation(
@@ -231,7 +231,7 @@ fn active_scopes() -> Result<String> {
     ]))
 }
 
-fn require_idle() -> Result<()> {
+pub(crate) fn require_idle() -> Result<()> {
     host::require_regular_user()?;
     if !active_scopes()?.trim().is_empty() {
         return Err(LauncherError::Validation(
@@ -253,7 +253,7 @@ fn pilot() -> Option<PathBuf> {
         })
 }
 
-fn temporary_name(prefix: &str) -> String {
+pub(crate) fn temporary_name(prefix: &str) -> String {
     format!(
         "{prefix}-{}-{}",
         std::process::id(),
@@ -262,6 +262,32 @@ fn temporary_name(prefix: &str) -> String {
             .unwrap_or_default()
             .as_nanos()
     )
+}
+
+pub(crate) fn extract_package(archive: &Path, staging: &Path, log: &Path) -> Result<()> {
+    processes::run(
+        host::command("/usr/bin/python3")
+            .args(["-I", "-c", EXTRACT])
+            .arg(archive)
+            .arg(staging),
+        log,
+    )
+}
+
+pub(crate) fn sha256_file(path: &Path) -> Result<String> {
+    let output = processes::output(host::command("/usr/bin/sha256sum").arg("--").arg(path))?;
+    let digest = output
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    if contract::valid_sha256(&digest) {
+        Ok(digest)
+    } else {
+        Err(LauncherError::Validation(
+            "Não foi possível calcular o SHA-256 do executável do larp-xmem".into(),
+        ))
+    }
 }
 
 fn log_dir(xmem_root: &Path) -> Result<PathBuf> {
@@ -340,13 +366,7 @@ pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     }
     fs::create_dir_all(&staging).map_err(|error| LauncherError::io(&staging, error))?;
     let result: Result<()> = (|| {
-        processes::run(
-            host::command("/usr/bin/python3")
-                .args(["-I", "-c", EXTRACT])
-                .arg(&archive)
-                .arg(&staging),
-            &log,
-        )?;
+        extract_package(&archive, &staging, &log)?;
         validate_package(&staging, EXE_SHA256)?;
         let data = state_dir.join("data");
         if !data.exists()

@@ -774,6 +774,34 @@ mod tests {
     }
 
     #[test]
+    fn supported_distro_families_pass_preflight_catalog_checks() {
+        for (os_release, expected) in [
+            ("ID=fedora\nVERSION_ID=45\n", DistroFamily::Fedora),
+            (
+                "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=24.04\n",
+                DistroFamily::Debian,
+            ),
+            ("ID=cachyos\nID_LIKE=arch\n", DistroFamily::Arch),
+            (
+                "ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n",
+                DistroFamily::OpenSuse,
+            ),
+        ] {
+            let mut probe = MockProbe::compatible();
+            probe.os_release = os_release.into();
+            let report = analyze(&probe).unwrap();
+            assert_eq!(report.status, ReportStatus::Compatible, "{os_release}");
+            assert_eq!(report.family, Some(expected));
+            assert!(
+                report
+                    .checks
+                    .iter()
+                    .any(|check| check.label == "Distro" && check.ok)
+            );
+        }
+    }
+
+    #[test]
     fn version_comparison_handles_numeric_order_and_suffixes() {
         assert!(version_at_least("2.4.134", "2.4.133"));
         assert!(!version_at_least("2.4.120", "2.4.133"));

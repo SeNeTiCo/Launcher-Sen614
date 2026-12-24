@@ -2646,6 +2646,7 @@ dependencies = [
  "sen614-core",
  "sen614-ui-kit",
  "serde",
+ "serde_json",
  "toml",
 ]
 
