@@ -15,7 +15,7 @@ use crate::{
 };
 use iced::{Subscription, Task, Theme};
 use legal::{LegalLink, LegalPage};
-use sen614_ui_kit::{icons, input, music};
+use sen614_ui_kit::{icons, input, music, transition};
 use std::{
     collections::VecDeque,
     sync::mpsc::{self, Receiver},
@@ -44,6 +44,7 @@ enum AfterAction {
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
+    AnimTick,
     LegalPage(Option<LegalPage>),
     LegalTextPage(usize),
     LegalLink(LegalLink),
@@ -87,6 +88,7 @@ pub struct App {
     legal_page: Option<LegalPage>,
     legal_text_page: usize,
     music: music::Music,
+    transition: transition::Transition,
     ports: Vec<Box<dyn PortAdapter>>,
     selected_port: usize,
     config: LauncherConfig,
@@ -119,6 +121,7 @@ impl Default for App {
             legal_page: None,
             legal_text_page: 0,
             music: music::Music::default(),
+            transition: transition::Transition::default(),
             ports,
             selected_port: 0,
             config,
@@ -181,7 +184,10 @@ impl App {
             return;
         }
         let next = stepped_index(self.selected_port, self.ports.len(), direction);
-        self.select_port(next);
+        if next != self.selected_port {
+            self.select_port(next);
+            self.transition.start(direction);
+        }
     }
     fn handle_nav(&mut self, action: input::NavAction) -> Task<Message> {
         use input::NavAction;
@@ -391,6 +397,7 @@ impl App {
                     }
                 }
             }
+            Message::AnimTick => {}
             Message::ToggleMusic => self.music.toggle(),
             Message::ToggleLog => self.show_log = !self.show_log,
             Message::Nav(action) => return self.handle_nav(action),
@@ -528,18 +535,17 @@ impl App {
         } else {
             Duration::from_secs(2)
         };
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             iced::time::every(interval).map(|_| Message::Tick),
             iced::window::close_requests().map(|_| Message::Close),
             input::keyboard_subscription().map(Message::Nav),
             input::gamepad_subscription().map(Message::Nav),
         ];
+        if self.transition.is_active() {
+            subscriptions.push(transition::tick_subscription().map(|_| Message::AnimTick));
+        }
         #[cfg(feature = "devtools")]
-        let subscriptions = {
-            let mut subscriptions = subscriptions;
-            subscriptions.push(devtools::subscription());
-            subscriptions
-        };
+        subscriptions.push(devtools::subscription());
         Subscription::batch(subscriptions)
     }
 }

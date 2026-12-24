@@ -9,7 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
-use sen614_ui_kit::{cover, icons, input, music, theme};
+use sen614_ui_kit::{cover, icons, input, music, theme, transition};
 
 use crate::{
     ports::{
@@ -52,6 +52,7 @@ impl Tab {
 
 struct FusionApp {
     music: music::Music,
+    transition: transition::Transition,
     tab: Tab,
     last_port: Tab,
     config_open: bool,
@@ -107,6 +108,7 @@ enum LarpEvent {
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
+    AnimTick,
     RefreshPreflight,
     SelectTab(Tab),
     Nav(input::NavAction),
@@ -161,6 +163,7 @@ impl Default for FusionApp {
             .unwrap_or_default();
         let mut app = Self {
             music: music::Music::default(),
+            transition: transition::Transition::default(),
             tab: Tab::Xmem,
             last_port: Tab::Xmem,
             config_open: false,
@@ -278,7 +281,12 @@ impl FusionApp {
             NavAction::Left | NavAction::Up | NavAction::Right | NavAction::Down => {
                 let next = self.tab.step(action);
                 if next != self.tab {
+                    let direction = match action {
+                        NavAction::Left | NavAction::Up => -1,
+                        _ => 1,
+                    };
                     self.select_tab(next);
+                    self.transition.start(direction);
                 }
                 Task::none()
             }
@@ -644,6 +652,7 @@ impl FusionApp {
                 }
                 Task::none()
             }
+            Message::AnimTick => Task::none(),
             Message::RefreshPreflight => {
                 if !self.busy {
                     self.start_preflight();
@@ -923,12 +932,16 @@ impl FusionApp {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::batch([
+        let mut subscriptions = vec![
             iced::time::every(Duration::from_millis(150)).map(|_| Message::Tick),
             input::keyboard_subscription().map(Message::Nav),
             input::gamepad_subscription().map(Message::Nav),
             iced::window::close_requests().map(|_| Message::Close),
-        ])
+        ];
+        if self.transition.is_active() {
+            subscriptions.push(transition::tick_subscription().map(|_| Message::AnimTick));
+        }
+        Subscription::batch(subscriptions)
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -1204,11 +1217,11 @@ impl FusionApp {
         body
     }
 
-    fn view_port_cover(&self, idle: bool) -> Element<'_, Message> {
+    fn view_port_cover(&self, idle: bool, frame: transition::Frame) -> Element<'_, Message> {
         row![
             nav_arrow("chevron-left", input::NavAction::Left, idle),
             Space::new().width(26),
-            cover::cover_image(Length::Fixed(315.0), Length::Fixed(420.0)),
+            cover::cover_image_animated(Length::Fixed(315.0), Length::Fixed(420.0), frame),
             Space::new().width(26),
             nav_arrow("chevron-right", input::NavAction::Right, idle),
         ]
@@ -1298,12 +1311,14 @@ impl FusionApp {
             };
             primary_with_lock(b)
         };
+        let frame = self.transition.frame();
         let mut center = port_center(PortHero {
-            cover: self.view_port_cover(idle),
+            cover: self.view_port_cover(idle, frame),
             name: "Xmem",
             status: status_label,
             status_color,
             note,
+            detail_alpha: frame.detail_alpha(),
             primary,
             configure: self.config_toggle("Xmem"),
             log_toggle: self.log_toggle(),
@@ -1521,12 +1536,14 @@ impl FusionApp {
             };
             primary_with_lock(b)
         };
+        let frame = self.transition.frame();
         let mut center = port_center(PortHero {
-            cover: self.view_port_cover(idle),
+            cover: self.view_port_cover(idle, frame),
             name: "larp-xmem",
             status: status_label,
             status_color,
             note,
+            detail_alpha: frame.detail_alpha(),
             primary,
             configure: self.config_toggle("larp-xmem"),
             log_toggle: self.log_toggle(),
@@ -1967,6 +1984,7 @@ struct PortHero<'a> {
     status: &'static str,
     status_color: Color,
     note: Option<&'static str>,
+    detail_alpha: f32,
     primary: Element<'a, Message>,
     configure: Element<'a, Message>,
     log_toggle: Element<'a, Message>,
@@ -1975,14 +1993,22 @@ struct PortHero<'a> {
 fn port_center<'a>(hero: PortHero<'a>) -> iced::widget::Column<'a, Message> {
     let mut center = column![
         hero.cover,
-        text(hero.name).size(30).color(theme::TEXT_PRIMARY),
-        text(hero.status).size(14).color(hero.status_color),
+        text(hero.name).size(30).color(transition::with_alpha(
+            theme::TEXT_PRIMARY,
+            hero.detail_alpha
+        )),
+        text(hero.status)
+            .size(14)
+            .color(transition::with_alpha(hero.status_color, hero.detail_alpha)),
     ]
     .spacing(10)
     .align_x(Alignment::Center)
     .width(Length::Fill);
     if let Some(note) = hero.note {
-        center = center.push(text(note).size(12).color(theme::ACCENT_PURPLE));
+        center = center.push(text(note).size(12).color(transition::with_alpha(
+            theme::ACCENT_PURPLE,
+            hero.detail_alpha,
+        )));
     }
     center
         .push(hero.primary)
@@ -2112,6 +2138,7 @@ mod tests {
         assert_eq!(app.tab, Tab::Xmem);
         let _ = app.update(Message::Nav(input::NavAction::Right));
         assert_eq!(app.tab, Tab::LarpXmem);
+        assert!(app.transition.is_active());
         let _ = app.update(Message::Nav(input::NavAction::Left));
         assert_eq!(app.tab, Tab::Xmem);
         let _ = app.update(Message::ToggleConfig);

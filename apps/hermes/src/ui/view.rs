@@ -134,29 +134,38 @@ impl App {
             theme::TEXT_MUTED
         };
 
+        let frame = self.transition.frame();
         let cover_width = 315.0;
         let cover_height = 420.0;
+        let cover_art = || {
+            cover::cover_image_animated(
+                Length::Fixed(cover_width),
+                Length::Fixed(cover_height),
+                frame,
+            )
+        };
         let cover: Element<'_, Message> = if self.ports.len() > 1 {
             row![
                 nav_arrow("chevron-left", input::NavAction::Left, idle),
                 Space::new().width(26),
-                cover::cover_image(Length::Fixed(cover_width), Length::Fixed(cover_height)),
+                cover_art(),
                 Space::new().width(26),
                 nav_arrow("chevron-right", input::NavAction::Right, idle),
             ]
             .align_y(Alignment::Center)
             .into()
         } else {
-            cover::cover_image(Length::Fixed(cover_width), Length::Fixed(cover_height))
+            cover_art()
         };
 
+        let detail_alpha = frame.detail_alpha();
         let mut info_col = column![
             self.localized_text(info.name)
                 .size(30)
-                .color(theme::TEXT_PRIMARY),
+                .color(transition::with_alpha(theme::TEXT_PRIMARY, detail_alpha)),
             self.localized_text(status_label)
                 .size(14)
-                .color(status_color),
+                .color(transition::with_alpha(status_color, detail_alpha)),
         ]
         .spacing(4)
         .align_x(Alignment::Center);
@@ -164,13 +173,13 @@ impl App {
             info_col = info_col.push(
                 self.localized_text(format!("Faltam: {}", missing.join(", ")))
                     .size(12)
-                    .color(theme::TEXT_MUTED),
+                    .color(transition::with_alpha(theme::TEXT_MUTED, detail_alpha)),
             );
         } else if installed && !self.deps_supported {
             info_col = info_col.push(
                 self.localized_text("Não foi possível verificar as dependências nesta distro.")
                     .size(12)
-                    .color(theme::TEXT_MUTED),
+                    .color(transition::with_alpha(theme::TEXT_MUTED, detail_alpha)),
             );
         }
 
