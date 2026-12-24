@@ -906,7 +906,7 @@ impl FusionApp {
         let header = row![
             column![
                 text("Sen614 Fusion").size(28).color(theme::TEXT_PRIMARY),
-                text("Ports antigos e adaptadores experimentais")
+                text("Ports antigos e novos executados pelo modo adaptado do Sen614")
                     .size(13)
                     .color(theme::TEXT_MUTED),
             ]

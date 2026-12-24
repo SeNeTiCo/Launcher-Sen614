@@ -1436,8 +1436,8 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Ports experimentais", "Experimental ports"),
     ("Abrir o Fusion?", "Open Fusion?"),
     (
-        "O Fusion abre em uma janela separada e contém ports antigos/experimentais. Foi testado apenas em uma máquina com Fedora; em outras distros pode não funcionar. Se você usa outra distro, tente e nos relate o resultado.",
-        "Fusion opens in a separate window and contains legacy/experimental ports. It has only been tested on a Fedora machine; it may not work on other distros. If you use another distro, please try it and let us know.",
+        "O Fusion abre em uma janela separada e reúne ports antigos e novos executados pelo modo adaptado do Sen614. Foi testado apenas em uma máquina com Fedora; em outras distros pode não funcionar. Se você usa outra distro, teste e envie seu relato.",
+        "Fusion opens in a separate window and brings together legacy and new ports run through Sen614's adapted mode. It has only been tested on a Fedora machine; it may not work on other distros. If you use another distro, try it and let us know.",
     ),
     ("Abrir Fusion", "Open Fusion"),
     ("Fusion aberto.", "Fusion opened."),
