@@ -29,24 +29,33 @@ enum Tab {
 }
 
 impl Tab {
-    const ALL: [Self; 3] = [Self::Preflight, Self::Xmem, Self::LarpXmem];
+    const PORTS: [Self; 2] = [Self::Xmem, Self::LarpXmem];
+
+    fn is_port(self) -> bool {
+        matches!(self, Self::Xmem | Self::LarpXmem)
+    }
 
     fn step(self, action: input::NavAction) -> Self {
-        let index = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
+        let Some(index) = Self::PORTS.iter().position(|tab| *tab == self) else {
+            return self;
+        };
         let next = match action {
             input::NavAction::Left | input::NavAction::Up => {
-                (index + Self::ALL.len() - 1) % Self::ALL.len()
+                (index + Self::PORTS.len() - 1) % Self::PORTS.len()
             }
-            input::NavAction::Right | input::NavAction::Down => (index + 1) % Self::ALL.len(),
-            _ => index,
+            input::NavAction::Right | input::NavAction::Down => (index + 1) % Self::PORTS.len(),
+            _ => return self,
         };
-        Self::ALL[next]
+        Self::PORTS[next]
     }
 }
 
 struct FusionApp {
     music: music::Music,
     tab: Tab,
+    last_port: Tab,
+    config_open: bool,
+    log_open: bool,
     report: Option<Report>,
     error: Option<String>,
     rx: Option<Receiver<Result<Report, String>>>,
@@ -101,6 +110,8 @@ enum Message {
     RefreshPreflight,
     SelectTab(Tab),
     Nav(input::NavAction),
+    ToggleConfig,
+    ToggleLog,
     GameInput(String),
     SaveInput(String),
     ValidateGame,
@@ -150,7 +161,10 @@ impl Default for FusionApp {
             .unwrap_or_default();
         let mut app = Self {
             music: music::Music::default(),
-            tab: Tab::Preflight,
+            tab: Tab::Xmem,
+            last_port: Tab::Xmem,
+            config_open: false,
+            log_open: false,
             report: None,
             error: None,
             rx: None,
@@ -199,6 +213,14 @@ fn fallback_status() -> StatusInfo {
 
 impl FusionApp {
     fn select_tab(&mut self, tab: Tab) {
+        if self.tab.is_port() {
+            self.last_port = self.tab;
+        }
+        if self.tab != tab {
+            self.config_open = false;
+            self.log_open = false;
+            self.larp_advanced = false;
+        }
         self.tab = tab;
         if tab == Tab::Xmem {
             self.refresh_xmem();
@@ -229,6 +251,29 @@ impl FusionApp {
                 _ => Task::none(),
             };
         }
+        if self.tab == Tab::Preflight {
+            return match action {
+                NavAction::Back => {
+                    self.select_tab(self.last_port);
+                    Task::none()
+                }
+                NavAction::Confirm => {
+                    if !self.busy {
+                        self.start_preflight();
+                    }
+                    Task::none()
+                }
+                _ => Task::none(),
+            };
+        }
+        if self.log_open && action == NavAction::Back {
+            self.log_open = false;
+            return Task::none();
+        }
+        if self.config_open && action == NavAction::Back {
+            self.config_open = false;
+            return Task::none();
+        }
         match action {
             NavAction::Left | NavAction::Up | NavAction::Right | NavAction::Down => {
                 let next = self.tab.step(action);
@@ -237,12 +282,7 @@ impl FusionApp {
                 }
                 Task::none()
             }
-            NavAction::Back => {
-                if self.tab != Tab::Preflight {
-                    self.select_tab(Tab::Preflight);
-                }
-                Task::none()
-            }
+            NavAction::Back => Task::none(),
             NavAction::Confirm => self.confirm_selected_tab(),
         }
     }
@@ -555,6 +595,7 @@ impl FusionApp {
                                     self.push_xmem_log(message);
                                 }
                                 Err(error) => {
+                                    self.log_open = true;
                                     self.xmem_status_line = format!("Erro: {error}");
                                     self.push_xmem_log(format!("Erro: {error}"));
                                 }
@@ -592,6 +633,7 @@ impl FusionApp {
                                     self.push_larp_log(message);
                                 }
                                 Err(error) => {
+                                    self.log_open = true;
                                     self.larp_status_line = format!("Erro: {error}");
                                     self.push_larp_log(format!("Erro: {error}"));
                                 }
@@ -613,6 +655,14 @@ impl FusionApp {
                 Task::none()
             }
             Message::Nav(action) => self.handle_nav(action),
+            Message::ToggleConfig => {
+                self.config_open = !self.config_open;
+                Task::none()
+            }
+            Message::ToggleLog => {
+                self.log_open = !self.log_open;
+                Task::none()
+            }
             Message::GameInput(value) => {
                 self.game_input = value;
                 Task::none()
@@ -887,88 +937,24 @@ impl FusionApp {
         if self.settings_open {
             return self.view_settings();
         }
-        let status = if self.tab == Tab::Preflight {
-            self.report.as_ref().map(|report| report.status)
-        } else {
-            None
+        let controls = self.view_top_bar();
+        let content: Element<'_, Message> = match self.tab {
+            Tab::Preflight => self.view_preflight_page(),
+            Tab::Xmem => self.view_xmem(),
+            Tab::LarpXmem => self.view_larp(),
         };
-        let status_label = match self.tab {
-            Tab::Preflight => {
-                if self.busy {
-                    "VERIFICANDO"
-                } else if let Some(status) = status {
-                    status.label()
-                } else {
-                    "ERRO"
-                }
-            }
-            Tab::Xmem => {
-                if self.xmem_busy {
-                    "TRABALHANDO"
-                } else if self.xmem_status.as_ref().is_some_and(StatusInfo::installed) {
-                    "XMEM PRONTO"
-                } else {
-                    "XMEM NÃO INSTALADO"
-                }
-            }
-            Tab::LarpXmem => {
-                if self.larp_busy {
-                    "TRABALHANDO"
-                } else if self
-                    .larp_status
-                    .as_ref()
-                    .is_some_and(|status| status.installed)
-                {
-                    "LARP-XMEM PRONTO"
-                } else if self
-                    .larp_status
-                    .as_ref()
-                    .is_some_and(|status| !status.xmem_available())
-                {
-                    "XMEM AUSENTE"
-                } else {
-                    "LARP-XMEM NÃO INSTALADO"
-                }
-            }
-        };
-        let status_color = match status {
-            Some(ReportStatus::Compatible) => theme::ACCENT_LIME,
-            Some(ReportStatus::Missing) => theme::ACCENT_PURPLE,
-            Some(ReportStatus::Unsupported) => Color::from_rgb(0.95, 0.38, 0.38),
-            None => match self.tab {
-                Tab::Xmem if self.xmem_status.as_ref().is_some_and(StatusInfo::installed) => {
-                    theme::ACCENT_LIME
-                }
-                Tab::LarpXmem
-                    if self
-                        .larp_status
-                        .as_ref()
-                        .is_some_and(|status| status.installed) =>
-                {
-                    theme::ACCENT_LIME
-                }
-                _ => theme::TEXT_MUTED,
-            },
-        };
-        let badge = container(text(status_label).size(11).color(theme::TEXT_DARK))
-            .padding([5, 10])
-            .style(move |_theme| container::Style {
-                background: Some(Background::Color(status_color)),
-                border: Border {
-                    radius: 8.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+        container(
+            column![controls, content]
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(theme::app_root)
+        .into()
+    }
 
-        let settings_button = button(icons::label::<Message>(
-            "settings",
-            "Configurações".into(),
-            12,
-        ))
-        .padding([8, 14])
-        .style(theme::secondary_button)
-        .on_press(Message::OpenSettings);
+    fn view_top_bar(&self) -> Element<'_, Message> {
         let mute = button(
             container(icons::icon(if self.music.muted {
                 "speaker-muted"
@@ -987,137 +973,94 @@ impl FusionApp {
             style.border.radius = 22.0.into();
             style
         });
-        let header = row![
-            column![
-                text("Sen614 Fusion").size(28).color(theme::TEXT_PRIMARY),
-                text("Ports antigos e novos executados pelo modo adaptado do Sen614")
-                    .size(13)
-                    .color(theme::TEXT_MUTED),
-            ]
-            .spacing(4),
-            Space::new().width(Length::Fill),
-            mute,
-            Space::new().width(8),
-            badge,
-            Space::new().width(8),
-            settings_button,
-        ]
-        .align_y(Alignment::Center);
-        let shelf = self.view_cover_rail();
-        let mut content = column![].spacing(14).width(Length::Fill);
-        content = match self.tab {
-            Tab::Preflight => self.view_preflight(content),
-            Tab::Xmem => self.view_xmem(content),
-            Tab::LarpXmem => self.view_larp(content),
-        };
-        let close = button(text("Fechar").size(14))
-            .padding([10, 16])
+        let compatibility = button(icons::label::<Message>(
+            "check",
+            "Compatibilidade".into(),
+            12,
+        ))
+        .padding([8, 14])
+        .style(move |theme, status| {
+            let mut style = theme::secondary_button(theme, status);
+            if self.tab == Tab::Preflight {
+                style.border.color = theme::ACCENT_PURPLE;
+                style.border.width = 1.5;
+            }
+            style
+        })
+        .on_press(Message::SelectTab(Tab::Preflight));
+        let settings = button(icons::label::<Message>(
+            "settings",
+            "Configurações".into(),
+            12,
+        ))
+        .padding([8, 14])
+        .style(theme::secondary_button)
+        .on_press(Message::OpenSettings);
+        let close = button(text("Fechar").size(12))
+            .padding([8, 14])
             .style(theme::secondary_button)
             .on_press(Message::Close);
-        content = content.push(close);
-        let layout = column![
-            header,
-            shelf,
-            scrollable(content).width(Length::Fill).height(Length::Fill),
+        let left = row![mute, Space::new().width(Length::Fill)].width(220);
+        let right = row![
+            Space::new().width(Length::Fill),
+            settings,
+            Space::new().width(8),
+            close,
         ]
-        .spacing(12)
+        .width(220);
+        container(
+            row![
+                left,
+                Space::new().width(Length::Fill),
+                compatibility,
+                Space::new().width(Length::Fill),
+                right,
+            ]
+            .align_y(Alignment::Center),
+        )
+        .padding([14, 16])
         .width(Length::Fill)
-        .height(Length::Fill);
-        container(layout)
-            .padding(24)
+        .into()
+    }
+
+    fn view_preflight_page(&self) -> Element<'_, Message> {
+        let back = button(text("Voltar").size(13))
+            .padding([8, 12])
+            .style(theme::secondary_button)
+            .on_press(Message::SelectTab(self.last_port));
+        let (status_label, status_color) = if self.busy {
+            ("Verificando…", theme::TEXT_MUTED)
+        } else if self.error.is_some() {
+            ("Erro", Color::from_rgb(0.95, 0.38, 0.38))
+        } else if let Some(report) = &self.report {
+            let color = match report.status {
+                ReportStatus::Compatible => theme::ACCENT_LIME,
+                ReportStatus::Missing => theme::ACCENT_PURPLE,
+                ReportStatus::Unsupported => Color::from_rgb(0.95, 0.38, 0.38),
+            };
+            (report.status.label(), color)
+        } else {
+            ("Aguardando", theme::TEXT_MUTED)
+        };
+        let mut body = column![
+            row![
+                text("Compatibilidade").size(22).color(theme::TEXT_PRIMARY),
+                text(status_label).size(12).color(status_color),
+                Space::new().width(Length::Fill),
+                back,
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+        ]
+        .spacing(14)
+        .width(Length::Fill);
+        body = self.view_preflight(body);
+        container(scrollable(body).width(Length::Fill).height(Length::Fill))
+            .padding([12, 24])
             .width(Length::Fill)
             .height(Length::Fill)
             .style(theme::app_root)
             .into()
-    }
-
-    fn view_cover_rail(&self) -> Element<'_, Message> {
-        let system_visual: Element<'_, Message> = container(
-            container(icons::icon_sized::<Message>("check", 42.0))
-                .padding(18)
-                .style(|_theme| container::Style {
-                    border: Border {
-                        color: theme::BORDER_SUBTLE,
-                        width: 1.0,
-                        radius: 36.0.into(),
-                    },
-                    ..Default::default()
-                }),
-        )
-        .center_x(Length::Fixed(126.0))
-        .center_y(Length::Fixed(168.0))
-        .style(theme::terminal_box)
-        .into();
-
-        let xmem_installed = self.xmem_status.as_ref().is_some_and(StatusInfo::installed);
-        let (xmem_subtitle, xmem_color) = if self.xmem_busy {
-            ("Trabalhando…", theme::ACCENT_PURPLE)
-        } else if xmem_installed {
-            ("Pronto", theme::ACCENT_LIME)
-        } else {
-            ("Não instalado", theme::TEXT_MUTED)
-        };
-        let (larp_subtitle, larp_color) = if self.larp_busy {
-            ("Trabalhando…", theme::ACCENT_PURPLE)
-        } else if let Some(status) = &self.larp_status {
-            if status.installed {
-                ("Pronto", theme::ACCENT_LIME)
-            } else if !status.xmem_available() {
-                ("Xmem ausente", theme::TEXT_MUTED)
-            } else {
-                ("Não instalado", theme::TEXT_MUTED)
-            }
-        } else {
-            ("Indisponível", theme::TEXT_MUTED)
-        };
-
-        let covers = row![
-            nav_cover_card(
-                Tab::Preflight,
-                self.tab == Tab::Preflight,
-                "Sistema",
-                "Compatibilidade",
-                theme::TEXT_MUTED,
-                system_visual,
-            ),
-            nav_cover_card(
-                Tab::Xmem,
-                self.tab == Tab::Xmem,
-                "Xmem",
-                xmem_subtitle,
-                xmem_color,
-                cover::cover_image(Length::Fixed(126.0), Length::Fixed(168.0)),
-            ),
-            nav_cover_card(
-                Tab::LarpXmem,
-                self.tab == Tab::LarpXmem,
-                "larp-xmem",
-                larp_subtitle,
-                larp_color,
-                cover::cover_image(Length::Fixed(126.0), Length::Fixed(168.0)),
-            ),
-        ]
-        .spacing(12);
-
-        row![
-            covers,
-            Space::new().width(Length::Fill),
-            column![
-                text("Setas, mouse ou controle selecionam.")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-                text("Enter/A abre ou instala o port selecionado.")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-                text("Esc/B volta para Compatibilidade.")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-            ]
-            .spacing(3)
-            .align_x(Alignment::End),
-        ]
-        .align_y(Alignment::End)
-        .into()
     }
 
     fn view_preflight<'a>(
@@ -1257,51 +1200,157 @@ impl FusionApp {
         body
     }
 
-    fn view_xmem<'a>(
-        &'a self,
-        mut body: iced::widget::Column<'a, Message>,
-    ) -> iced::widget::Column<'a, Message> {
+    fn view_port_cover(&self, idle: bool) -> Element<'_, Message> {
+        row![
+            nav_arrow("chevron-left", input::NavAction::Left, idle),
+            Space::new().width(26),
+            cover::cover_image(Length::Fixed(315.0), Length::Fixed(420.0)),
+            Space::new().width(26),
+            nav_arrow("chevron-right", input::NavAction::Right, idle),
+        ]
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    fn config_toggle(&self, name: &str) -> Element<'_, Message> {
+        let label = if self.config_open {
+            "Ocultar configuração".to_string()
+        } else {
+            format!("Configurar {name}")
+        };
+        button(
+            container(text(label).size(13))
+                .width(Length::Fill)
+                .align_x(Alignment::Center),
+        )
+        .padding([10, 14])
+        .width(Length::Fixed(360.0))
+        .style(theme::secondary_button)
+        .on_press(Message::ToggleConfig)
+        .into()
+    }
+
+    fn log_toggle(&self) -> Element<'_, Message> {
+        button(icons::label::<Message>(
+            "terminal",
+            if self.log_open {
+                "Ocultar log".into()
+            } else {
+                "Mostrar log".into()
+            },
+            12,
+        ))
+        .padding([8, 14])
+        .style(theme::secondary_button)
+        .on_press(Message::ToggleLog)
+        .into()
+    }
+
+    fn view_xmem(&self) -> Element<'_, Message> {
         let status = self.xmem_status.clone().unwrap_or_else(fallback_status);
         let installed = status.installed();
         let idle = !self.xmem_busy;
         let game_configured = self.game_directory.is_some();
-
-        let info = if installed {
-            let game_color = if game_configured {
-                theme::TEXT_PRIMARY
-            } else {
-                theme::ACCENT_PURPLE
-            };
-            column![
-                text(format!(
-                    "Xmem pronto — {}",
-                    status.source.map(|source| source.label()).unwrap_or("")
-                ))
-                .size(17)
-                .color(theme::ACCENT_LIME),
-                text(self.game_path_text()).size(12).color(game_color),
-                text("Resolução, qualidade e demais gráficos continuam no menu do próprio Xmem.")
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-            ]
-            .spacing(5)
+        let (status_label, status_color) = if self.xmem_busy {
+            ("Trabalhando…", theme::ACCENT_PURPLE)
+        } else if installed {
+            ("Pronto", theme::ACCENT_LIME)
         } else {
-            column![
-                text("Xmem não instalado").size(17).color(theme::TEXT_PRIMARY),
-                text("A instalação nova usa a pasta própria do Fusion. Se existir uma instalação v1 válida, ela é adotada no lugar sem mover arquivos.")
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-            ]
-            .spacing(5)
+            ("Não instalado", theme::TEXT_MUTED)
         };
-        body = body.push(
-            container(info)
-                .padding(16)
-                .width(Length::Fill)
-                .style(theme::card),
-        );
+        let note = if installed && !game_configured {
+            Some("Configure a pasta do jogo em Configurações para liberar o botão Jogar.")
+        } else {
+            None
+        };
+        let primary = if installed {
+            let b = button(
+                container(text("Jogar (Xmem)").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::play_button);
+            let b = if idle && game_configured {
+                b.on_press(Message::PlayXmem)
+            } else {
+                b
+            };
+            row![b, abandoned_lock()]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            let b = button(
+                container(text("Instalar Xmem").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::purple_button);
+            let b = if idle {
+                b.on_press(Message::InstallXmem)
+            } else {
+                b
+            };
+            row![b, abandoned_lock()]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        let mut center = port_center(PortHero {
+            cover: self.view_port_cover(idle),
+            name: "Xmem",
+            status: status_label,
+            status_color,
+            note,
+            primary,
+            configure: self.config_toggle("Xmem"),
+            log_toggle: self.log_toggle(),
+        });
+        if self.config_open {
+            center = center.push(self.view_xmem_config(&status));
+        }
+        let expanded = self.config_open || self.log_open || self.xmem_busy;
+        if self.log_open || self.xmem_busy {
+            center = center.push(self.view_xmem_log());
+        }
+        centered_or_scroll(center, expanded)
+    }
 
+    fn view_xmem_config(&self, status: &StatusInfo) -> Element<'_, Message> {
+        let installed = status.installed();
+        let idle = !self.xmem_busy;
+        let mut config = column![
+            text("Configuração do Xmem")
+                .size(15)
+                .color(theme::TEXT_PRIMARY)
+        ]
+        .spacing(8);
         if installed {
+            config = config
+                .push(
+                    text(format!(
+                        "Xmem pronto — {}",
+                        status.source.map(|source| source.label()).unwrap_or("")
+                    ))
+                    .size(13)
+                    .color(theme::ACCENT_LIME),
+                )
+                .push(
+                    text(self.game_path_text())
+                        .size(11)
+                        .color(theme::TEXT_MUTED),
+                )
+                .push(
+                    text(
+                        "Resolução, qualidade e demais gráficos continuam no menu do próprio Xmem.",
+                    )
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+                );
             let save_input = text_input("Automático (padrão do Xmem)", &self.save_input)
                 .padding(10)
                 .on_input(Message::SaveInput);
@@ -1339,75 +1388,41 @@ impl FusionApp {
             ]
             .spacing(12)
             .align_y(Alignment::Center);
-
-            body = body.push(
-                container(
-                    column![
-                        text("Configuração do Xmem")
-                            .size(15)
-                            .color(theme::TEXT_PRIMARY),
-                        text("Pasta de saves (opcional — vazio usa o padrão do Xmem)")
-                            .size(13)
-                            .color(theme::TEXT_PRIMARY),
-                        save_input,
-                        save_saves,
-                        console_row,
-                    ]
-                    .spacing(8),
+            config = config
+                .push(
+                    text("Pasta de saves (opcional — vazio usa o padrão do Xmem)")
+                        .size(13)
+                        .color(theme::TEXT_PRIMARY),
                 )
-                .padding(16)
-                .width(Length::Fill)
-                .style(theme::card),
-            );
-
-            let play = button(text("Jogar (Xmem)").size(15))
-                .padding([12, 18])
-                .style(theme::play_button);
-            let play = if idle && game_configured {
-                play.on_press(Message::PlayXmem)
-            } else {
-                play
-            };
-            let rollback = button(text("Restaurar versão anterior").size(13))
-                .padding([10, 14])
-                .style(theme::secondary_button);
-            let rollback = if idle && status.previous_commit.is_some() {
-                rollback.on_press(Message::RollbackXmem)
-            } else {
-                rollback
-            };
-            let mut actions =
-                column![row![play, abandoned_lock(), rollback].spacing(10)].spacing(6);
-            if !game_configured {
-                actions = actions.push(
-                    text("Abra Configurações no canto superior direito e valide a pasta do jogo para liberar o botão Jogar.")
-                        .size(12)
-                        .color(theme::ACCENT_PURPLE),
-                );
+                .push(save_input)
+                .push(save_saves)
+                .push(console_row);
+            if status.previous_commit.is_some() {
+                let rollback = button(text("Restaurar versão anterior").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let rollback = if idle {
+                    rollback.on_press(Message::RollbackXmem)
+                } else {
+                    rollback
+                };
+                config = config.push(rollback);
             }
-            body = body.push(
-                container(actions)
-                    .padding(16)
-                    .width(Length::Fill)
-                    .style(theme::card),
-            );
         } else {
-            let install = button(text("Instalar Xmem").size(15))
-                .padding([12, 18])
-                .style(theme::purple_button);
-            let install = if idle {
-                install.on_press(Message::InstallXmem)
-            } else {
-                install
-            };
-            body = body.push(
-                container(install)
-                    .padding(16)
-                    .width(Length::Fill)
-                    .style(theme::card),
+            config = config.push(
+                text("A instalação nova usa a pasta própria do Fusion. Se existir uma instalação v1 válida, ela é adotada no lugar sem mover arquivos.")
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
             );
         }
+        container(config)
+            .padding(16)
+            .width(Length::Fixed(620.0))
+            .style(theme::card)
+            .into()
+    }
 
+    fn view_xmem_log(&self) -> Element<'_, Message> {
         let mut log_content =
             column![text("Status e log").size(14).color(theme::TEXT_PRIMARY)].spacing(8);
         if !self.xmem_status_line.is_empty() {
@@ -1426,32 +1441,131 @@ impl FusionApp {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        log_content = log_content.push(text(log_text).size(12).color(theme::TEXT_MUTED));
-        body.push(
-            container(column![log_content].spacing(8))
-                .padding(16)
-                .width(Length::Fill)
-                .style(theme::card),
-        )
+        log_content = log_content.push(
+            scrollable(
+                text(log_text)
+                    .font(Font::MONOSPACE)
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            )
+            .height(Length::Fixed(200.0))
+            .width(Length::Fill),
+        );
+        container(log_content)
+            .padding(14)
+            .width(Length::Fixed(620.0))
+            .style(theme::terminal_box)
+            .into()
     }
 
-    fn view_larp<'a>(
-        &'a self,
-        mut body: iced::widget::Column<'a, Message>,
-    ) -> iced::widget::Column<'a, Message> {
+    fn view_larp(&self) -> Element<'_, Message> {
         let idle = !self.larp_busy;
         let game_configured = self.game_directory.is_some();
+        let (xmem_available, installed) = self
+            .larp_status
+            .as_ref()
+            .map(|status| (status.xmem_available(), status.installed))
+            .unwrap_or((false, false));
+        let (status_label, status_color) = if self.larp_busy {
+            ("Trabalhando…", theme::ACCENT_PURPLE)
+        } else if !xmem_available {
+            ("Xmem ausente", theme::TEXT_MUTED)
+        } else if installed {
+            ("Pronto", theme::ACCENT_LIME)
+        } else {
+            ("Não instalado", theme::TEXT_MUTED)
+        };
+        let note = if !xmem_available {
+            Some("Instale ou adote o Xmem primeiro.")
+        } else if installed && !game_configured {
+            Some("Configure a pasta do jogo em Configurações para liberar o botão Jogar.")
+        } else {
+            None
+        };
+        let primary = if !xmem_available {
+            let b = button(
+                container(text("Instalar larp-xmem").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::purple_button);
+            row![b, abandoned_lock()]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+        } else if installed {
+            let b = button(
+                container(text("Jogar (larp-xmem)").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::play_button);
+            let b = if idle && game_configured {
+                b.on_press(Message::PlayLarp)
+            } else {
+                b
+            };
+            row![b, abandoned_lock()]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            let b = button(
+                container(text("Instalar larp-xmem").size(15))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .padding([14, 18])
+            .width(Length::Fixed(360.0))
+            .style(theme::purple_button);
+            let b = if idle {
+                b.on_press(Message::InstallLarp)
+            } else {
+                b
+            };
+            row![b, abandoned_lock()]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        let mut center = port_center(PortHero {
+            cover: self.view_port_cover(idle),
+            name: "larp-xmem",
+            status: status_label,
+            status_color,
+            note,
+            primary,
+            configure: self.config_toggle("larp-xmem"),
+            log_toggle: self.log_toggle(),
+        });
+        if self.config_open {
+            center = center.push(self.view_larp_config());
+        }
+        let expanded = self.config_open || self.log_open || self.larp_busy;
+        if self.log_open || self.larp_busy {
+            center = center.push(self.view_larp_log());
+        }
+        centered_or_scroll(center, expanded)
+    }
+
+    fn view_larp_config(&self) -> Element<'_, Message> {
+        let idle = !self.larp_busy;
+        let mut config = column![
+            text("Configuração do larp-xmem")
+                .size(15)
+                .color(theme::TEXT_PRIMARY)
+        ]
+        .spacing(8);
         if let Some(status) = &self.larp_status {
             if !status.xmem_available() {
-                body = body.push(
-                    container(
-                        text("Instale ou adote o Xmem primeiro. O larp-xmem reutiliza o runtime e os componentes gráficos do Xmem.")
-                            .size(14)
-                            .color(theme::TEXT_PRIMARY),
-                    )
-                    .padding(16)
-                    .width(Length::Fill)
-                    .style(theme::card),
+                config = config.push(
+                    text("Instale ou adote o Xmem primeiro. O larp-xmem reutiliza o runtime e os componentes gráficos do Xmem.")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
                 );
             } else if status.installed {
                 let source_text = if status.manual {
@@ -1461,30 +1575,16 @@ impl FusionApp {
                 } else {
                     "Usando a instalação do Fusion."
                 };
-                let game_color = if game_configured {
-                    theme::TEXT_PRIMARY
-                } else {
-                    theme::ACCENT_PURPLE
-                };
-                body = body.push(
-                    container(
-                        column![
-                            text("larp-xmem pronto para jogar")
-                                .size(17)
-                                .color(theme::ACCENT_LIME),
-                            text(source_text).size(12).color(theme::TEXT_MUTED),
-                            text(self.game_path_text()).size(12).color(game_color),
-                            text("Resolução, qualidade e demais gráficos continuam no menu do próprio larp-xmem.")
-                                .size(12)
-                                .color(theme::TEXT_MUTED),
-                        ]
-                        .spacing(5),
-                    )
-                    .padding(16)
-                    .width(Length::Fill)
-                    .style(theme::card),
-                );
-
+                config = config
+                    .push(text(source_text).size(12).color(theme::TEXT_MUTED))
+                    .push(text(self.game_path_text()).size(11).color(theme::TEXT_MUTED))
+                    .push(
+                        text(
+                            "Resolução, qualidade e demais gráficos continuam no menu do próprio larp-xmem.",
+                        )
+                        .size(11)
+                        .color(theme::TEXT_MUTED),
+                    );
                 let save_input =
                     text_input("Automático (padrão do larp-xmem)", &self.larp_save_input)
                         .padding(10)
@@ -1505,7 +1605,6 @@ impl FusionApp {
                 } else {
                     clear_saves
                 };
-
                 let console = pick_list(
                     ConsoleProfile::ALL,
                     Some(self.larp_console),
@@ -1517,62 +1616,31 @@ impl FusionApp {
                 .width(170)
                 .style(theme::language_picker)
                 .menu_style(theme::language_menu);
-
-                body = body.push(
-                    container(
-                        column![
-                            text("Configuração do larp-xmem")
-                                .size(15)
-                                .color(theme::TEXT_PRIMARY),
-                            text("Pasta de saves (opcional)").size(13).color(theme::TEXT_PRIMARY),
-                            save_input,
-                            row![save_saves, clear_saves].spacing(8),
-                            row![
-                                column![
-                                    text("Perfil do console")
-                                        .size(14)
-                                        .color(theme::TEXT_PRIMARY),
-                                    text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
-                                        .size(11)
-                                        .color(theme::TEXT_MUTED),
-                                ]
-                                .spacing(3)
-                                .width(Length::Fill),
-                                console,
-                            ]
-                            .spacing(12)
-                            .align_y(Alignment::Center),
-                        ]
-                        .spacing(8),
+                config = config
+                    .push(
+                        text("Pasta de saves (opcional)")
+                            .size(13)
+                            .color(theme::TEXT_PRIMARY),
                     )
-                    .padding(16)
-                    .width(Length::Fill)
-                    .style(theme::card),
-                );
-
-                let play = button(text("Jogar (larp-xmem)").size(15))
-                    .padding([12, 18])
-                    .style(theme::play_button);
-                let play = if idle && game_configured {
-                    play.on_press(Message::PlayLarp)
-                } else {
-                    play
-                };
-                let mut actions = column![row![play, abandoned_lock()].spacing(10)].spacing(6);
-                if !game_configured {
-                    actions = actions.push(
-                        text("Abra Configurações no canto superior direito e valide a pasta do jogo para liberar o botão Jogar.")
-                            .size(12)
-                            .color(theme::ACCENT_PURPLE),
+                    .push(save_input)
+                    .push(row![save_saves, clear_saves].spacing(8))
+                    .push(
+                        row![
+                            column![
+                                text("Perfil do console")
+                                    .size(14)
+                                    .color(theme::TEXT_PRIMARY),
+                                text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
+                                    .size(11)
+                                    .color(theme::TEXT_MUTED),
+                            ]
+                            .spacing(3)
+                            .width(Length::Fill),
+                            console,
+                        ]
+                        .spacing(12)
+                        .align_y(Alignment::Center),
                     );
-                }
-                body = body.push(
-                    container(actions)
-                        .padding(16)
-                        .width(Length::Fill)
-                        .style(theme::card),
-                );
-
                 let advanced_toggle = button(
                     text(if self.larp_advanced {
                         "▾ Opções avançadas"
@@ -1584,8 +1652,7 @@ impl FusionApp {
                 .padding([8, 12])
                 .style(theme::secondary_button)
                 .on_press(Message::ToggleLarpAdvanced);
-                body = body.push(container(advanced_toggle).width(Length::Fill));
-
+                config = config.push(advanced_toggle);
                 if self.larp_advanced {
                     let manual_input =
                         text_input("Pasta que contém bin/larp.exe", &self.larp_manual_input)
@@ -1599,17 +1666,21 @@ impl FusionApp {
                     } else {
                         use_manual
                     };
-                    let mut advanced = column![
-                        text("Outra instalação do larp-xmem (avançado)")
-                            .size(14)
-                            .color(theme::TEXT_PRIMARY),
-                        text("Normalmente não é necessário: o Sen614 já encontrou o larp-xmem.")
+                    config = config
+                        .push(
+                            text("Outra instalação do larp-xmem (avançado)")
+                                .size(14)
+                                .color(theme::TEXT_PRIMARY),
+                        )
+                        .push(
+                            text(
+                                "Normalmente não é necessário: o Sen614 já encontrou o larp-xmem.",
+                            )
                             .size(11)
                             .color(theme::TEXT_MUTED),
-                        manual_input,
-                        use_manual,
-                    ]
-                    .spacing(8);
+                        )
+                        .push(manual_input)
+                        .push(use_manual);
                     if !status.manual && status.previous_version.is_some() {
                         let rollback = button(text("Restaurar versão anterior").size(13))
                             .padding([10, 14])
@@ -1619,9 +1690,9 @@ impl FusionApp {
                         } else {
                             rollback
                         };
-                        advanced = advanced.push(rollback);
+                        config = config.push(rollback);
                     }
-                    advanced = advanced
+                    config = config
                         .push(
                             text("Detalhes técnicos")
                                 .size(14)
@@ -1662,70 +1733,57 @@ impl FusionApp {
                             .size(11)
                             .color(theme::TEXT_MUTED),
                         );
-                    body = body.push(
-                        container(advanced)
-                            .padding(16)
-                            .width(Length::Fill)
-                            .style(theme::card),
-                    );
                 }
             } else {
-                let install = button(text("Instalar larp-xmem").size(15))
-                    .padding([12, 18])
-                    .style(theme::purple_button);
-                let install = if idle {
-                    install.on_press(Message::InstallLarp)
-                } else {
-                    install
-                };
-                body = body.push(
-                    container(
-                        column![
-                            text("larp-xmem não instalado")
-                                .size(17)
-                                .color(theme::TEXT_PRIMARY),
-                            text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
-                                .size(12)
-                                .color(theme::TEXT_MUTED),
-                            install,
-                        ]
-                        .spacing(10),
-                    )
-                    .padding(16)
-                    .width(Length::Fill)
-                    .style(theme::card),
+                config = config.push(
+                    text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
                 );
             }
         }
+        container(config)
+            .padding(16)
+            .width(Length::Fixed(620.0))
+            .style(theme::card)
+            .into()
+    }
 
-        let mut status_card =
-            column![text("Status").size(14).color(theme::TEXT_PRIMARY)].spacing(6);
+    fn view_larp_log(&self) -> Element<'_, Message> {
         let status_text = if !self.larp_status_line.is_empty() {
             self.larp_status_line.clone()
-        } else if game_configured {
+        } else if self.game_directory.is_some() {
             "Tudo certo. Clique em Jogar para iniciar.".to_string()
         } else {
             "Configure a pasta do jogo em Configurações para liberar o botão Jogar.".to_string()
         };
-        status_card = status_card.push(text(status_text).size(13).color(theme::TEXT_PRIMARY));
-        if self.larp_advanced {
-            let log_text = if self.larp_logs.is_empty() {
-                "Sem linhas de log nesta sessão.".to_string()
-            } else {
-                self.larp_logs
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            status_card = status_card.push(text(log_text).size(12).color(theme::TEXT_MUTED));
-        }
-        body.push(
-            container(status_card)
-                .padding(16)
-                .width(Length::Fill)
-                .style(theme::card),
-        )
+        let log_text = if self.larp_logs.is_empty() {
+            "Sem linhas de log nesta sessão.".to_string()
+        } else {
+            self.larp_logs
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let log_content = column![
+            text("Status e log").size(14).color(theme::TEXT_PRIMARY),
+            text(status_text).size(13).color(theme::TEXT_PRIMARY),
+            scrollable(
+                text(log_text)
+                    .font(Font::MONOSPACE)
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            )
+            .height(Length::Fixed(200.0))
+            .width(Length::Fill),
+        ]
+        .spacing(8);
+        container(log_content)
+            .padding(14)
+            .width(Length::Fixed(620.0))
+            .style(theme::terminal_box)
+            .into()
     }
 
     fn view_settings<'a>(&'a self) -> Element<'a, Message> {
@@ -1766,7 +1824,7 @@ impl FusionApp {
                 .on_input(Message::GameInput),
             validate,
             text(status).size(13).color(theme::TEXT_PRIMARY),
-            text("Cada port mantém a própria pasta de saves para evitar corrupção. Configure os saves na aba de cada port.")
+            text("Cada port mantém a própria pasta de saves para evitar corrupção. Configure os saves em Configurar no port.")
                 .size(11)
                 .color(theme::TEXT_MUTED),
         ]
@@ -1889,37 +1947,81 @@ impl FusionApp {
     }
 }
 
-fn nav_cover_card<'a>(
-    tab: Tab,
-    selected: bool,
-    title: &'static str,
-    subtitle: &'static str,
-    subtitle_color: Color,
-    visual: Element<'a, Message>,
+fn nav_arrow<'a>(
+    name: &'static str,
+    action: input::NavAction,
+    enabled: bool,
 ) -> Element<'a, Message> {
-    let title_color = if selected {
-        theme::ACCENT_LIME
-    } else {
-        theme::TEXT_PRIMARY
-    };
-    button(
-        column![
-            visual,
-            column![
-                text(title).size(14).color(title_color),
-                text(subtitle).size(10).color(subtitle_color),
-            ]
-            .spacing(2)
-            .padding([5, 4])
-            .width(Length::Fixed(126.0)),
-        ]
-        .spacing(2)
-        .width(Length::Fixed(126.0)),
+    let button = button(
+        container(icons::icon_sized::<Message>(name, 26.0))
+            .center_x(Length::Fill)
+            .center_y(Length::Fill),
     )
-    .padding(6)
-    .style(theme::cover_card(selected))
-    .on_press(Message::SelectTab(tab))
-    .into()
+    .width(52)
+    .height(52)
+    .padding(10)
+    .style(|theme, status| {
+        let mut style = theme::secondary_button(theme, status);
+        style.border.radius = 26.0.into();
+        style
+    });
+    if enabled {
+        button.on_press(Message::Nav(action)).into()
+    } else {
+        button.into()
+    }
+}
+
+struct PortHero<'a> {
+    cover: Element<'a, Message>,
+    name: &'static str,
+    status: &'static str,
+    status_color: Color,
+    note: Option<&'static str>,
+    primary: Element<'a, Message>,
+    configure: Element<'a, Message>,
+    log_toggle: Element<'a, Message>,
+}
+
+fn port_center<'a>(hero: PortHero<'a>) -> iced::widget::Column<'a, Message> {
+    let mut center = column![
+        hero.cover,
+        text(hero.name).size(30).color(theme::TEXT_PRIMARY),
+        text(hero.status).size(14).color(hero.status_color),
+    ]
+    .spacing(10)
+    .align_x(Alignment::Center)
+    .width(Length::Fill);
+    if let Some(note) = hero.note {
+        center = center.push(text(note).size(12).color(theme::ACCENT_PURPLE));
+    }
+    center
+        .push(hero.primary)
+        .push(hero.configure)
+        .push(hero.log_toggle)
+}
+
+fn centered_or_scroll<'a>(
+    center: iced::widget::Column<'a, Message>,
+    expanded: bool,
+) -> Element<'a, Message> {
+    if expanded {
+        container(scrollable(center).width(Length::Fill).height(Length::Fill))
+            .padding([12, 24])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::app_root)
+            .into()
+    } else {
+        container(center)
+            .padding([10, 24])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::app_root)
+            .into()
+    }
 }
 
 fn abandoned_lock<'a>() -> Element<'a, Message> {
@@ -1999,25 +2101,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tabs_cycle_with_wraparound() {
-        assert_eq!(Tab::Preflight.step(input::NavAction::Right), Tab::Xmem);
+    fn ports_cycle_with_wraparound() {
         assert_eq!(Tab::Xmem.step(input::NavAction::Right), Tab::LarpXmem);
-        assert_eq!(Tab::LarpXmem.step(input::NavAction::Right), Tab::Preflight);
-        assert_eq!(Tab::Preflight.step(input::NavAction::Left), Tab::LarpXmem);
-        assert_eq!(
-            Tab::Preflight.step(input::NavAction::Confirm),
-            Tab::Preflight
-        );
+        assert_eq!(Tab::LarpXmem.step(input::NavAction::Right), Tab::Xmem);
+        assert_eq!(Tab::Xmem.step(input::NavAction::Left), Tab::LarpXmem);
+        assert_eq!(Tab::Preflight.step(input::NavAction::Right), Tab::Preflight);
+        assert_eq!(Tab::Xmem.step(input::NavAction::Confirm), Tab::Xmem);
     }
 
     #[test]
-    fn navigation_switches_cover_tabs_and_back_returns_to_system() {
+    fn navigation_switches_ports_and_back_closes_panels_and_preflight() {
         let mut app = FusionApp::default();
-        let _ = app.update(Message::Nav(input::NavAction::Right));
         assert_eq!(app.tab, Tab::Xmem);
         let _ = app.update(Message::Nav(input::NavAction::Right));
         assert_eq!(app.tab, Tab::LarpXmem);
+        let _ = app.update(Message::Nav(input::NavAction::Left));
+        assert_eq!(app.tab, Tab::Xmem);
+        let _ = app.update(Message::ToggleConfig);
+        assert!(app.config_open);
         let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(!app.config_open);
+        assert_eq!(app.tab, Tab::Xmem);
+        let _ = app.update(Message::ToggleLog);
+        assert!(app.log_open);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(!app.log_open);
+        let _ = app.update(Message::SelectTab(Tab::Preflight));
         assert_eq!(app.tab, Tab::Preflight);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert_eq!(app.tab, Tab::Xmem);
     }
 }
