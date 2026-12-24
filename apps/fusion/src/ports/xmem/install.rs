@@ -172,6 +172,14 @@ pub fn save_config(config: &XmemConfig) -> Result<()> {
     config.save(&config_path())
 }
 
+pub fn set_console(profile: crate::ports::ConsoleProfile) -> Result<XmemConfig> {
+    let status = status()?;
+    let mut config = load_config(&status)?;
+    config.set_console_profile(profile)?;
+    save_config(&config)?;
+    Ok(config)
+}
+
 pub fn select_game(directory: &Path) -> Result<(Game, XmemConfig)> {
     let game = game::validate(directory)?;
     let status = status()?;

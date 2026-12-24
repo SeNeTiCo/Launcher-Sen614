@@ -9,7 +9,7 @@ use sen614_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::super::xmem::contract::LaunchSpec;
+use super::super::{ConsoleProfile, xmem::contract::LaunchSpec};
 
 pub const VERSION: &str = "v1.3.1-linux-rc.4";
 pub const COMMIT: &str = "8e011c6809c5e4c0c1b7277e6011064da3fc4e16";
@@ -130,6 +130,7 @@ pub fn save_state(xmem_root: &Path, state: &State) -> Result<()> {
 pub struct Configuration {
     pub directory: Option<PathBuf>,
     pub save_directory: Option<PathBuf>,
+    pub console: ConsoleProfile,
 }
 
 pub fn load_configuration(xmem_root: &Path) -> Result<Configuration> {
@@ -197,10 +198,11 @@ pub struct LaunchParams<'a> {
     pub mesa: &'a Path,
     pub prefix: &'a str,
     pub save_dir: &'a Path,
+    pub console: ConsoleProfile,
 }
 
 pub fn build_launch_spec(params: LaunchParams<'_>) -> LaunchSpec {
-    let args = vec![
+    let mut args = vec![
         "--what=sleep:idle".into(),
         "--mode=block".into(),
         "--who=LarpCity RC.4".into(),
@@ -218,6 +220,9 @@ pub fn build_launch_spec(params: LaunchParams<'_>) -> LaunchSpec {
         params.prefix.into(),
         params.save_dir.as_os_str().to_os_string(),
     ];
+    if params.console == ConsoleProfile::SeriesS {
+        args.push(ConsoleProfile::SeriesS.as_arg().into());
+    }
     LaunchSpec {
         program: "/usr/bin/systemd-inhibit".into(),
         args,
@@ -255,6 +260,7 @@ mod tests {
             mesa: Path::new("/root/xmem/versions/base/deps/mesa-inst"),
             prefix: "prefix",
             save_dir: Path::new("/root/xmem/ports/larpcity/state/data"),
+            console: ConsoleProfile::SeriesX,
         });
         assert_eq!(spec.program, OsString::from("/usr/bin/systemd-inhibit"));
         let args: Vec<_> = spec
@@ -294,6 +300,23 @@ mod tests {
         assert!(SCRIPT.contains("--bind \"$saves\" /saves"));
         assert!(SCRIPT.contains("--setenv LARP_DSTORAGE_STAGING_MB 128"));
         assert!(SCRIPT.contains("exec /proton/bin/wine /port/bin/larp.exe run"));
+        assert!(SCRIPT.contains("--setenv LARP_CONSOLE \"$console\""));
+        assert!(SCRIPT.contains("console_args=(--console \"$LARP_CONSOLE\")"));
+        assert!(SCRIPT.contains("\"${console_args[@]}\" --execute"));
+
+        let series_s = build_launch_spec(LaunchParams {
+            xmem_root,
+            package: Path::new("/root/xmem/ports/larpcity/versions/v1.3.1-linux-rc.4/Larp"),
+            state_dir: Path::new("/root/xmem/ports/larpcity/state"),
+            game_dir: Path::new("/games/gta vi"),
+            compiler: Path::new("/root/xmem/versions/base/deps/d3dcompiler_47.dll"),
+            proton_dir: Path::new("/root/xmem/runtimes/GE-Proton11-16-x86_64"),
+            mesa: Path::new("/root/xmem/versions/base/deps/mesa-inst"),
+            prefix: "prefix",
+            save_dir: Path::new("/root/xmem/ports/larpcity/state/data"),
+            console: ConsoleProfile::SeriesS,
+        });
+        assert_eq!(series_s.args.last().unwrap(), &OsString::from("series-s"));
     }
 
     #[test]
@@ -317,6 +340,7 @@ mod tests {
         let config = Configuration {
             directory: Some(PathBuf::from("/manual/Larp")),
             save_directory: Some(PathBuf::from("/saves")),
+            console: ConsoleProfile::SeriesX,
         };
         save_configuration(&xmem_root, &config).unwrap();
         let text = fs::read_to_string(config_path(&xmem_root)).unwrap();
@@ -326,9 +350,14 @@ mod tests {
             &Configuration {
                 directory: None,
                 save_directory: None,
+                console: ConsoleProfile::SeriesS,
             },
         )
         .unwrap();
+        assert_eq!(
+            load_configuration(&xmem_root).unwrap().console,
+            ConsoleProfile::SeriesS
+        );
         let backup =
             fs::read_to_string(home(&xmem_root).join("config.toml.launcher-backup")).unwrap();
         assert_eq!(backup, text);
@@ -338,6 +367,13 @@ mod tests {
             "prefix-GE-Proton11-17-x86_64"
         );
         fs::remove_dir_all(&xmem_root).unwrap();
+    }
+
+    #[test]
+    fn old_config_without_console_defaults_to_series_x() {
+        let config: Configuration = toml::from_str("save_directory = \"/saves\"\n").unwrap();
+        assert_eq!(config.console, ConsoleProfile::SeriesX);
+        assert_eq!(config.save_directory.as_deref(), Some(Path::new("/saves")));
     }
 
     #[test]

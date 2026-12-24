@@ -12,7 +12,8 @@ use sen614_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::profiles::{GraphicsSettings, validate_setting};
+use super::super::ConsoleProfile;
+use super::profiles::{FrameGeneration, GraphicsSettings, validate_setting};
 
 pub const INITIAL_XMEM_COMMIT: &str = "b581f7e0a8086158953a64068ba29305d5450d68";
 pub const UPSTREAM_ORIGIN: &str = "https://github.com/lobomfz/VIctory-xmem";
@@ -169,6 +170,7 @@ pub fn build_base_spec_with(
     for argument in config.graphics.operational_arguments() {
         spec.arg(argument);
     }
+    spec.arg(format!("CONSOLE={}", config.console_profile().as_arg()));
     spec.arg(format!("VICTORY_DATA_DIR={}", windows_path(data)?));
     spec.arg(format!(
         "VICTORY_GAME_DIR={}",
@@ -263,6 +265,39 @@ impl Default for XmemConfig {
 }
 
 impl XmemConfig {
+    pub fn console_profile(&self) -> ConsoleProfile {
+        match self.graphics.overrides.get("CONSOLE").map(String::as_str) {
+            Some("series-s") => ConsoleProfile::SeriesS,
+            _ => ConsoleProfile::SeriesX,
+        }
+    }
+
+    /// Updates only the console profile and the hidden compatibility values
+    /// required by the v1 validation rules. Other graphics options are kept
+    /// untouched and remain controlled by the port's own menu.
+    pub fn set_console_profile(&mut self, profile: ConsoleProfile) -> Result<()> {
+        match profile {
+            ConsoleProfile::SeriesX => {
+                self.graphics
+                    .overrides
+                    .insert("CONSOLE".into(), "series-x".into());
+            }
+            ConsoleProfile::SeriesS => {
+                self.graphics.frame_generation = FrameGeneration::Off;
+                self.graphics
+                    .overrides
+                    .insert("VICTORY_FSR_4K".into(), String::new());
+                self.graphics
+                    .overrides
+                    .insert("VICTORY_OUTPUT".into(), "1920x1080".into());
+                self.graphics
+                    .overrides
+                    .insert("CONSOLE".into(), "series-s".into());
+            }
+        }
+        self.validate()
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != CONFIG_SCHEMA_VERSION {
             return Err(LauncherError::UnsupportedSchema {
@@ -648,6 +683,7 @@ mod tests {
                 "/tmp/port/run.sh",
                 "play",
                 "VICTORY_LOG=warn",
+                "CONSOLE=series-x",
                 "VICTORY_DATA_DIR=Z:\\tmp\\save existente",
                 "VICTORY_GAME_DIR=Z:\\tmp\\game"
             ]
@@ -705,6 +741,7 @@ mod tests {
         assert_eq!(args[12], "/usr/bin/bash");
         assert_eq!(args[13], "/checkout/run.sh");
         assert_eq!(args[14], "play");
+        assert_eq!(args[15], "CONSOLE=series-x");
         assert_eq!(protected.env, base.env);
         assert_eq!(protected.env_remove, base.env_remove);
         assert_eq!(protected.cwd, base.cwd);
@@ -755,6 +792,46 @@ mod tests {
         assert_eq!(args[bash_index + 4], "/checkout");
         assert_eq!(args[bash_index + 5], "/usr/bin/unshare");
         assert_eq!(args[bash_index + 6], "--user");
+    }
+
+    #[test]
+    fn console_profile_updates_command_and_series_s_compatibility_values() {
+        let root = Path::new("/root");
+        let checkout = Path::new("/checkout");
+        let game = Game {
+            directory: "/tmp/game".into(),
+            title_id: 1,
+        };
+        let mut config = XmemConfig::default();
+        config
+            .graphics
+            .overrides
+            .insert("VICTORY_FULLSCREEN".into(), "1".into());
+        config.set_console_profile(ConsoleProfile::SeriesS).unwrap();
+        assert_eq!(config.console_profile(), ConsoleProfile::SeriesS);
+        assert_eq!(
+            config.graphics.overrides.get("VICTORY_FULLSCREEN").unwrap(),
+            "1"
+        );
+        assert_eq!(config.graphics.effective("VICTORY_FSR_4K"), String::new());
+        let spec =
+            build_base_spec_with(root, checkout, &game, &config, RunMode::Play, 1, false).unwrap();
+        let args: Vec<_> = spec
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.contains(&"CONSOLE=series-s".to_string()));
+        config.set_console_profile(ConsoleProfile::SeriesX).unwrap();
+        assert_eq!(config.console_profile(), ConsoleProfile::SeriesX);
+        let spec =
+            build_base_spec_with(root, checkout, &game, &config, RunMode::Play, 1, false).unwrap();
+        let args: Vec<_> = spec
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.contains(&"CONSOLE=series-x".to_string()));
     }
 
     #[test]

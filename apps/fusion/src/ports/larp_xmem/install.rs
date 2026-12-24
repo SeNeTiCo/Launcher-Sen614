@@ -26,7 +26,8 @@ use super::{
         saves,
     },
     contract::{
-        self, EXE_SHA256, LaunchParams, State, ZIP_NAME, ZIP_SHA256, ZIP_URL, build_launch_spec,
+        self, Configuration, EXE_SHA256, LaunchParams, State, ZIP_NAME, ZIP_SHA256, ZIP_URL,
+        build_launch_spec,
     },
     runtime,
 };
@@ -185,6 +186,11 @@ fn validate_package(version_dir: &Path, digest: &str) -> Result<()> {
 }
 
 pub fn validate_manual(path: &Path) -> Result<PathBuf> {
+    if path.as_os_str().is_empty() || path.to_str().is_none_or(|text| text.trim().is_empty()) {
+        return Err(LauncherError::Validation(
+            "Informe a pasta que contém o bin/larp.exe".into(),
+        ));
+    }
     let path = fs::canonicalize(path).map_err(|error| LauncherError::io(path, error))?;
     let package = if path.join("bin/larp.exe").is_file() {
         path
@@ -428,6 +434,11 @@ pub fn select_manual(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn select_save(path: &Path) -> Result<PathBuf> {
+    if path.as_os_str().is_empty() || path.to_str().is_none_or(|text| text.trim().is_empty()) {
+        return Err(LauncherError::Validation(
+            "Informe uma pasta de saves válida.".into(),
+        ));
+    }
     let Some((xmem_root, _)) = xmem_context()? else {
         return Err(LauncherError::Validation(
             "Instale ou adote o Xmem antes de configurar o larp-xmem".into(),
@@ -448,6 +459,30 @@ pub fn select_save(path: &Path) -> Result<PathBuf> {
     config.save_directory = Some(save.clone());
     contract::save_configuration(&xmem_root, &config)?;
     Ok(save)
+}
+
+pub fn clear_save() -> Result<Configuration> {
+    let Some((xmem_root, _)) = xmem_context()? else {
+        return Err(LauncherError::Validation(
+            "Instale ou adote o Xmem antes de configurar o larp-xmem".into(),
+        ));
+    };
+    let mut config = contract::load_configuration(&xmem_root)?;
+    config.save_directory = None;
+    contract::save_configuration(&xmem_root, &config)?;
+    Ok(config)
+}
+
+pub fn set_console(profile: crate::ports::ConsoleProfile) -> Result<Configuration> {
+    let Some((xmem_root, _)) = xmem_context()? else {
+        return Err(LauncherError::Validation(
+            "Instale ou adote o Xmem antes de configurar o larp-xmem".into(),
+        ));
+    };
+    let mut config = contract::load_configuration(&xmem_root)?;
+    config.console = profile;
+    contract::save_configuration(&xmem_root, &config)?;
+    Ok(config)
 }
 
 fn installed_package(xmem_root: &Path) -> Result<(PathBuf, String)> {
@@ -557,6 +592,7 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
             mesa: &mesa,
             prefix: &prefix,
             save_dir: &save,
+            console: larp_config.console,
         })
     };
     progress("Iniciando larp-xmem");
@@ -637,6 +673,7 @@ pub fn build_launch_spec_for_test(
 ) -> Result<LaunchSpec> {
     let compiler = runtime::compiler(xmem_root)?;
     let (proton_dir, mesa, prefix) = runtime::larp_runtime(xmem_root)?;
+    let console = contract::load_configuration(xmem_root)?.console;
     Ok(build_launch_spec(LaunchParams {
         xmem_root,
         package,
@@ -647,6 +684,7 @@ pub fn build_launch_spec_for_test(
         mesa: &mesa,
         prefix: &prefix,
         save_dir: save,
+        console,
     }))
 }
 
@@ -708,5 +746,15 @@ mod tests {
     fn custom_save_must_stay_separate_from_game() {
         assert!(check_separate(Path::new("/games/Larp"), Path::new("/games")).is_err());
         assert!(check_separate(Path::new("/home/a/Larp"), Path::new("/games")).is_ok());
+    }
+
+    #[test]
+    fn empty_manual_and_save_paths_are_rejected_friendly() {
+        let manual = validate_manual(Path::new("")).unwrap_err().to_string();
+        assert!(manual.contains("Informe a pasta"), "{manual}");
+        assert!(!manual.contains("No such file"));
+        let save = select_save(Path::new("   ")).unwrap_err().to_string();
+        assert!(save.contains("pasta de saves"), "{save}");
+        assert!(!save.contains("No such file"));
     }
 }

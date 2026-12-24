@@ -6,14 +6,14 @@ use std::{
 };
 
 use iced::{
-    Alignment, Background, Border, Color, Element, Length, Subscription, Task, Theme,
-    widget::{Space, button, column, container, row, scrollable, text, text_input},
+    Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
+    widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
 use sen614_ui_kit::theme;
 
 use crate::{
     ports::{
-        larp_xmem as larp,
+        ConsoleProfile, larp_xmem as larp,
         xmem::{self, RunMode, StatusInfo, XmemConfig},
     },
     preflight::{self, Check, Report, ReportStatus},
@@ -46,6 +46,8 @@ struct FusionApp {
     larp_status: Option<larp::StatusInfo>,
     larp_manual_input: String,
     larp_save_input: String,
+    larp_console: ConsoleProfile,
+    larp_advanced: bool,
     larp_busy: bool,
     larp_status_line: String,
     larp_logs: VecDeque<String>,
@@ -86,10 +88,14 @@ enum Message {
     PlayXmem,
     UpdateXmem,
     RollbackXmem,
+    XmemConsole(ConsoleProfile),
     LarpManualInput(String),
     LarpSaveInput(String),
+    LarpConsole(ConsoleProfile),
     LarpUseManual,
     LarpSaveSaveDirectory,
+    LarpClearSave,
+    ToggleLarpAdvanced,
     InstallLarp,
     ConfirmLarpInstall,
     CancelLarpInstall,
@@ -133,6 +139,8 @@ impl Default for FusionApp {
             larp_status: larp::status().ok(),
             larp_manual_input: String::new(),
             larp_save_input: String::new(),
+            larp_console: ConsoleProfile::SeriesX,
+            larp_advanced: false,
             larp_busy: false,
             larp_status_line: String::new(),
             larp_logs: VecDeque::new(),
@@ -278,6 +286,7 @@ impl FusionApp {
                         .as_ref()
                         .map(|path| path.display().to_string())
                         .unwrap_or_default();
+                    self.larp_console = config.console;
                 }
                 self.larp_status = Some(status);
             }
@@ -402,6 +411,7 @@ impl FusionApp {
                                 }
                             }
                             self.refresh_xmem();
+                            self.refresh_larp();
                         }
                     }
                 }
@@ -564,6 +574,10 @@ impl FusionApp {
             }
             Message::LarpUseManual => {
                 let input = self.larp_manual_input.trim().to_string();
+                if input.is_empty() {
+                    self.larp_status_line = "Informe a pasta que contém o bin/larp.exe.".into();
+                    return Task::none();
+                }
                 self.start_larp_task(
                     "Validando instalação manual do larp-xmem…",
                     move |_r, tx| {
@@ -579,18 +593,64 @@ impl FusionApp {
             }
             Message::LarpSaveSaveDirectory => {
                 let input = self.larp_save_input.trim().to_string();
+                if input.is_empty() {
+                    self.larp_status_line =
+                        "Informe uma pasta de saves ou use “Usar padrão”.".into();
+                    return Task::none();
+                }
                 self.start_larp_task("Validando pasta de saves do larp-xmem…", move |_r, tx| {
-                    let result = if input.is_empty() {
-                        Err("Informe uma pasta de saves válida.".to_string())
-                    } else {
-                        larp::select_save(Path::new(&input))
-                            .map(|path| {
-                                format!("Pasta de saves do larp-xmem salva: {}", path.display())
-                            })
-                            .map_err(|error| error.to_string())
-                    };
+                    let result = larp::select_save(Path::new(&input))
+                        .map(|path| {
+                            format!("Pasta de saves do larp-xmem salva: {}", path.display())
+                        })
+                        .map_err(|error| error.to_string());
                     let _ = tx.send(LarpEvent::Done(result));
                 });
+                Task::none()
+            }
+            Message::LarpClearSave => {
+                self.start_larp_task("Restaurando saves padrão do larp-xmem…", |_r, tx| {
+                    let result = larp::clear_save()
+                        .map(|_| "Saves do larp-xmem voltaram ao padrão.".to_string())
+                        .map_err(|error| error.to_string());
+                    let _ = tx.send(LarpEvent::Done(result));
+                });
+                Task::none()
+            }
+            Message::ToggleLarpAdvanced => {
+                self.larp_advanced = !self.larp_advanced;
+                Task::none()
+            }
+            Message::XmemConsole(profile) => {
+                if !self.xmem_busy {
+                    match xmem::set_console(profile) {
+                        Ok(config) => {
+                            self.xmem_config = config;
+                            self.xmem_status_line =
+                                format!("Perfil do console salvo: {}.", profile.label());
+                        }
+                        Err(error) => {
+                            self.xmem_status_line =
+                                format!("Não foi possível salvar o perfil: {error}");
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Message::LarpConsole(profile) => {
+                if !self.larp_busy {
+                    match larp::set_console(profile) {
+                        Ok(_) => {
+                            self.larp_console = profile;
+                            self.larp_status_line =
+                                format!("Perfil do console salvo: {}.", profile.label());
+                        }
+                        Err(error) => {
+                            self.larp_status_line =
+                                format!("Não foi possível salvar o perfil: {error}");
+                        }
+                    }
+                }
                 Task::none()
             }
             Message::InstallLarp => {
@@ -918,61 +978,28 @@ impl FusionApp {
         let installed = status.installed();
         let idle = !self.xmem_busy;
 
-        let mut info = column![].spacing(5);
-        if installed {
-            info = info
-                .push(
-                    text(format!(
-                        "Xmem pronto — {}",
-                        status.source.map(|source| source.label()).unwrap_or("")
-                    ))
-                    .size(17)
-                    .color(theme::ACCENT_LIME),
-                )
-                .push(
-                    text(format!(
-                        "Commit ativo: {}",
-                        status.active_commit.clone().unwrap_or_default()
-                    ))
+        let info = if installed {
+            column![
+                text(format!(
+                    "Xmem pronto — {}",
+                    status.source.map(|source| source.label()).unwrap_or("")
+                ))
+                .size(17)
+                .color(theme::ACCENT_LIME),
+                text("Resolução, qualidade e demais gráficos continuam no menu do próprio Xmem.")
                     .size(12)
                     .color(theme::TEXT_MUTED),
-                )
-                .push(
-                    text(format!(
-                        "Versão anterior: {}",
-                        status
-                            .previous_commit
-                            .clone()
-                            .unwrap_or_else(|| "nenhuma".into())
-                    ))
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                )
-                .push(
-                    text(format!(
-                        "Raiz em uso: {}",
-                        status
-                            .root
-                            .as_ref()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_default()
-                    ))
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-                );
+            ]
+            .spacing(5)
         } else {
-            info = info
-                .push(
-                    text("Xmem não instalado")
-                        .size(17)
-                        .color(theme::TEXT_PRIMARY),
-                )
-                .push(
-                    text("A instalação nova usa a pasta própria do Fusion. Se existir uma instalação v1 válida, ela é adotada no lugar sem mover arquivos.")
-                        .size(12)
-                        .color(theme::TEXT_MUTED),
-                );
-        }
+            column![
+                text("Xmem não instalado").size(17).color(theme::TEXT_PRIMARY),
+                text("A instalação nova usa a pasta própria do Fusion. Se existir uma instalação v1 válida, ela é adotada no lugar sem mover arquivos.")
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
+            ]
+            .spacing(5)
+        };
         body = body.push(
             container(info)
                 .padding(16)
@@ -981,10 +1008,10 @@ impl FusionApp {
         );
 
         if installed {
-            let game_input = text_input("Caminho da pasta do jogo", &self.game_input)
+            let game_input = text_input("Pasta do jogo", &self.game_input)
                 .padding(10)
                 .on_input(Message::GameInput);
-            let validate_game = button(text("Validar e salvar jogo").size(13))
+            let validate_game = button(text("Validar pasta").size(13))
                 .padding([10, 14])
                 .style(theme::purple_button);
             let validate_game = if idle {
@@ -992,12 +1019,9 @@ impl FusionApp {
             } else {
                 validate_game
             };
-            let save_input = text_input(
-                "Pasta de saves (opcional; vazio usa o padrão do Xmem)",
-                &self.save_input,
-            )
-            .padding(10)
-            .on_input(Message::SaveInput);
+            let save_input = text_input("Automático (padrão do Xmem)", &self.save_input)
+                .padding(10)
+                .on_input(Message::SaveInput);
             let save_saves = button(text("Salvar pasta de saves").size(13))
                 .padding([10, 14])
                 .style(theme::secondary_button);
@@ -1006,20 +1030,58 @@ impl FusionApp {
             } else {
                 save_saves
             };
-            let paths = container(
-                column![
-                    text("Pastas do Xmem").size(15).color(theme::TEXT_PRIMARY),
-                    game_input,
-                    validate_game,
-                    save_input,
-                    save_saves,
-                ]
-                .spacing(8),
+            let console = pick_list(
+                ConsoleProfile::ALL,
+                Some(self.xmem_config.console_profile()),
+                Message::XmemConsole,
             )
-            .padding(16)
-            .width(Length::Fill)
-            .style(theme::card);
-            body = body.push(paths);
+            .font(Font::DEFAULT)
+            .text_size(13)
+            .padding([8, 12])
+            .width(170)
+            .style(theme::language_picker)
+            .menu_style(theme::language_menu);
+            let console_row = row![
+                column![
+                    text("Perfil do console")
+                        .size(14)
+                        .color(theme::TEXT_PRIMARY),
+                    text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
+                        .size(11)
+                        .color(theme::TEXT_MUTED),
+                ]
+                .spacing(3)
+                .width(Length::Fill),
+                console,
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center);
+
+            body = body.push(
+                container(
+                    column![
+                        text("Configuração do Xmem")
+                            .size(15)
+                            .color(theme::TEXT_PRIMARY),
+                        text("Pasta do jogo").size(13).color(theme::TEXT_PRIMARY),
+                        game_input,
+                        validate_game,
+                        text("A mesma pasta do jogo é usada pelo larp-xmem.")
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        text("Pasta de saves (opcional — vazio usa o padrão do Xmem)")
+                            .size(13)
+                            .color(theme::TEXT_PRIMARY),
+                        save_input,
+                        save_saves,
+                        console_row,
+                    ]
+                    .spacing(8),
+                )
+                .padding(16)
+                .width(Length::Fill)
+                .style(theme::card),
+            );
 
             let play = button(text("Jogar (Xmem)").size(15))
                 .padding([12, 18])
@@ -1087,13 +1149,12 @@ impl FusionApp {
                 .join("\n")
         };
         log_content = log_content.push(text(log_text).size(12).color(theme::TEXT_MUTED));
-        body = body.push(
+        body.push(
             container(column![log_content].spacing(8))
                 .padding(16)
                 .width(Length::Fill)
                 .style(theme::card),
-        );
-        body
+        )
     }
 
     fn view_larp<'a>(
@@ -1101,6 +1162,7 @@ impl FusionApp {
         mut body: iced::widget::Column<'a, Message>,
     ) -> iced::widget::Column<'a, Message> {
         let idle = !self.larp_busy;
+        let game_configured = self.xmem_config.game_directory.is_some();
         if let Some(status) = &self.larp_status {
             if !status.xmem_available() {
                 body = body.push(
@@ -1114,98 +1176,106 @@ impl FusionApp {
                     .style(theme::card),
                 );
             } else if status.installed {
-                let mut info = column![
-                    text(format!(
-                        "larp-xmem pronto — {}",
-                        if status.manual {
-                            "instalação manual"
-                        } else if status.source == Some(xmem::Source::LegacyV1) {
-                            "v1 adotado no lugar"
-                        } else {
-                            "instalação do Fusion"
-                        }
-                    ))
-                    .size(17)
-                    .color(theme::ACCENT_LIME),
-                    text(format!(
-                        "Versão ativa: {}",
-                        status.active_version.clone().unwrap_or_default()
-                    ))
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                    text(format!(
-                        "Versão anterior: {}",
-                        status
-                            .previous_version
-                            .clone()
-                            .unwrap_or_else(|| "nenhuma".into())
-                    ))
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                    text(format!(
-                        "Pacote em uso: {}",
-                        status
-                            .package
-                            .as_ref()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_default()
-                    ))
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-                ]
-                .spacing(5);
-                if !status.manual {
-                    info = info.push(
-                        text("A pasta do jogo é a configurada na aba Xmem.")
-                            .size(12)
-                            .color(theme::TEXT_MUTED),
-                    );
-                }
-                body = body.push(
-                    container(info)
-                        .padding(16)
-                        .width(Length::Fill)
-                        .style(theme::card),
-                );
-
-                let manual_input = text_input(
-                    "Pasta de uma instalação manual do larp-xmem (opcional)",
-                    &self.larp_manual_input,
-                )
-                .padding(10)
-                .on_input(Message::LarpManualInput);
-                let use_manual = button(text("Usar instalação manual").size(13))
-                    .padding([10, 14])
-                    .style(theme::secondary_button);
-                let use_manual = if idle {
-                    use_manual.on_press(Message::LarpUseManual)
+                let source_text = if status.manual {
+                    "Usando uma instalação manual do larp-xmem."
+                } else if status.source == Some(xmem::Source::LegacyV1) {
+                    "Usando a instalação já encontrada no computador."
                 } else {
-                    use_manual
-                };
-                let save_input = text_input(
-                    "Pasta de saves do larp-xmem (opcional)",
-                    &self.larp_save_input,
-                )
-                .padding(10)
-                .on_input(Message::LarpSaveInput);
-                let save_saves = button(text("Salvar pasta de saves").size(13))
-                    .padding([10, 14])
-                    .style(theme::secondary_button);
-                let save_saves = if idle {
-                    save_saves.on_press(Message::LarpSaveSaveDirectory)
-                } else {
-                    save_saves
+                    "Usando a instalação do Fusion."
                 };
                 body = body.push(
                     container(
                         column![
-                            text("Pastas do larp-xmem")
+                            text("larp-xmem pronto para jogar")
+                                .size(17)
+                                .color(theme::ACCENT_LIME),
+                            text(source_text).size(12).color(theme::TEXT_MUTED),
+                            text("Resolução, qualidade e demais gráficos continuam no menu do próprio larp-xmem.")
+                                .size(12)
+                                .color(theme::TEXT_MUTED),
+                        ]
+                        .spacing(5),
+                    )
+                    .padding(16)
+                    .width(Length::Fill)
+                    .style(theme::card),
+                );
+
+                let game_input = text_input("Pasta do jogo", &self.game_input)
+                    .padding(10)
+                    .on_input(Message::GameInput);
+                let validate_game = button(text("Validar pasta").size(13))
+                    .padding([10, 14])
+                    .style(theme::purple_button);
+                let validate_game = if idle {
+                    validate_game.on_press(Message::ValidateGame)
+                } else {
+                    validate_game
+                };
+
+                let save_input =
+                    text_input("Automático (padrão do larp-xmem)", &self.larp_save_input)
+                        .padding(10)
+                        .on_input(Message::LarpSaveInput);
+                let save_saves = button(text("Salvar").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let save_saves = if idle && !self.larp_save_input.trim().is_empty() {
+                    save_saves.on_press(Message::LarpSaveSaveDirectory)
+                } else {
+                    save_saves
+                };
+                let clear_saves = button(text("Usar padrão").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let clear_saves = if idle {
+                    clear_saves.on_press(Message::LarpClearSave)
+                } else {
+                    clear_saves
+                };
+
+                let console = pick_list(
+                    ConsoleProfile::ALL,
+                    Some(self.larp_console),
+                    Message::LarpConsole,
+                )
+                .font(Font::DEFAULT)
+                .text_size(13)
+                .padding([8, 12])
+                .width(170)
+                .style(theme::language_picker)
+                .menu_style(theme::language_menu);
+
+                body = body.push(
+                    container(
+                        column![
+                            text("Configuração do larp-xmem")
                                 .size(15)
                                 .color(theme::TEXT_PRIMARY),
-                            manual_input,
-                            use_manual,
+                            text("Pasta do jogo").size(13).color(theme::TEXT_PRIMARY),
+                            game_input,
+                            validate_game,
+                            text("A mesma pasta do jogo usada pelo Xmem.")
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                            text("Pasta de saves (opcional)").size(13).color(theme::TEXT_PRIMARY),
                             save_input,
-                            save_saves,
+                            row![save_saves, clear_saves].spacing(8),
+                            row![
+                                column![
+                                    text("Perfil do console")
+                                        .size(14)
+                                        .color(theme::TEXT_PRIMARY),
+                                    text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
+                                        .size(11)
+                                        .color(theme::TEXT_MUTED),
+                                ]
+                                .spacing(3)
+                                .width(Length::Fill),
+                                console,
+                            ]
+                            .spacing(12)
+                            .align_y(Alignment::Center),
                         ]
                         .spacing(8),
                     )
@@ -1217,25 +1287,122 @@ impl FusionApp {
                 let play = button(text("Jogar (larp-xmem)").size(15))
                     .padding([12, 18])
                     .style(theme::play_button);
-                let play = if idle {
+                let play = if idle && game_configured {
                     play.on_press(Message::PlayLarp)
                 } else {
                     play
                 };
-                let rollback = button(text("Restaurar versão anterior").size(13))
-                    .padding([10, 14])
-                    .style(theme::secondary_button);
-                let rollback = if idle && !status.manual && status.previous_version.is_some() {
-                    rollback.on_press(Message::RollbackLarp)
-                } else {
-                    rollback
-                };
+                let mut actions = column![play].spacing(6);
+                if !game_configured {
+                    actions = actions.push(
+                        text("Configure a pasta do jogo acima para liberar o botão Jogar.")
+                            .size(12)
+                            .color(theme::ACCENT_PURPLE),
+                    );
+                }
                 body = body.push(
-                    container(row![play, rollback].spacing(10))
+                    container(actions)
                         .padding(16)
                         .width(Length::Fill)
                         .style(theme::card),
                 );
+
+                let advanced_toggle = button(
+                    text(if self.larp_advanced {
+                        "▾ Opções avançadas"
+                    } else {
+                        "▸ Opções avançadas"
+                    })
+                    .size(13),
+                )
+                .padding([8, 12])
+                .style(theme::secondary_button)
+                .on_press(Message::ToggleLarpAdvanced);
+                body = body.push(container(advanced_toggle).width(Length::Fill));
+
+                if self.larp_advanced {
+                    let manual_input =
+                        text_input("Pasta que contém bin/larp.exe", &self.larp_manual_input)
+                            .padding(10)
+                            .on_input(Message::LarpManualInput);
+                    let use_manual = button(text("Usar esta instalação").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let use_manual = if idle && !self.larp_manual_input.trim().is_empty() {
+                        use_manual.on_press(Message::LarpUseManual)
+                    } else {
+                        use_manual
+                    };
+                    let mut advanced = column![
+                        text("Outra instalação do larp-xmem (avançado)")
+                            .size(14)
+                            .color(theme::TEXT_PRIMARY),
+                        text("Normalmente não é necessário: o Sen614 já encontrou o larp-xmem.")
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        manual_input,
+                        use_manual,
+                    ]
+                    .spacing(8);
+                    if !status.manual && status.previous_version.is_some() {
+                        let rollback = button(text("Restaurar versão anterior").size(13))
+                            .padding([10, 14])
+                            .style(theme::secondary_button);
+                        let rollback = if idle {
+                            rollback.on_press(Message::RollbackLarp)
+                        } else {
+                            rollback
+                        };
+                        advanced = advanced.push(rollback);
+                    }
+                    advanced = advanced
+                        .push(
+                            text("Detalhes técnicos")
+                                .size(14)
+                                .color(theme::TEXT_PRIMARY),
+                        )
+                        .push(
+                            text(format!(
+                                "Versão ativa: {} | Versão anterior: {}",
+                                status.active_version.clone().unwrap_or_default(),
+                                status
+                                    .previous_version
+                                    .clone()
+                                    .unwrap_or_else(|| "nenhuma".into())
+                            ))
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        )
+                        .push(
+                            text(format!(
+                                "Pacote: {}",
+                                status
+                                    .package
+                                    .as_ref()
+                                    .map(|path| path.display().to_string())
+                                    .unwrap_or_default()
+                            ))
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        )
+                        .push(
+                            text(format!(
+                                "Logs: {}",
+                                xmem::logs_dir()
+                                    .parent()
+                                    .map(|path| path.join("larp_xmem").display().to_string())
+                                    .unwrap_or_default()
+                            ))
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        );
+                    body = body.push(
+                        container(advanced)
+                            .padding(16)
+                            .width(Length::Fill)
+                            .style(theme::card),
+                    );
+                }
             } else {
                 let install = button(text("Instalar larp-xmem").size(15))
                     .padding([12, 18])
@@ -1251,7 +1418,7 @@ impl FusionApp {
                             text("larp-xmem não instalado")
                                 .size(17)
                                 .color(theme::TEXT_PRIMARY),
-                            text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é a configurada na aba Xmem.")
+                            text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é a configurada acima.")
                                 .size(12)
                                 .color(theme::TEXT_MUTED),
                             install,
@@ -1265,27 +1432,30 @@ impl FusionApp {
             }
         }
 
-        let mut log_content =
-            column![text("Status e log").size(14).color(theme::TEXT_PRIMARY)].spacing(8);
-        if !self.larp_status_line.is_empty() {
-            log_content = log_content.push(
-                text(&self.larp_status_line)
-                    .size(13)
-                    .color(theme::TEXT_PRIMARY),
-            );
-        }
-        let log_text = if self.larp_logs.is_empty() {
-            "Os detalhes das operações do larp-xmem aparecem aqui.".to_string()
+        let mut status_card =
+            column![text("Status").size(14).color(theme::TEXT_PRIMARY)].spacing(6);
+        let status_text = if !self.larp_status_line.is_empty() {
+            self.larp_status_line.clone()
+        } else if game_configured {
+            "Tudo certo. Clique em Jogar para iniciar.".to_string()
         } else {
-            self.larp_logs
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("\n")
+            "Configure a pasta do jogo para liberar o botão Jogar.".to_string()
         };
-        log_content = log_content.push(text(log_text).size(12).color(theme::TEXT_MUTED));
+        status_card = status_card.push(text(status_text).size(13).color(theme::TEXT_PRIMARY));
+        if self.larp_advanced {
+            let log_text = if self.larp_logs.is_empty() {
+                "Sem linhas de log nesta sessão.".to_string()
+            } else {
+                self.larp_logs
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            status_card = status_card.push(text(log_text).size(12).color(theme::TEXT_MUTED));
+        }
         body.push(
-            container(column![log_content].spacing(8))
+            container(status_card)
                 .padding(16)
                 .width(Length::Fill)
                 .style(theme::card),

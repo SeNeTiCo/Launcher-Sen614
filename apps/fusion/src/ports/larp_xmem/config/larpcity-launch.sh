@@ -10,6 +10,7 @@ proton="$5/files"
 mesa=$6
 prefix=$7
 saves=$8
+console=${9:-}
 [[ -f "$game/game_scarlett_master.exe" ]]
 [[ -x "$proton/bin/wine" ]]
 [[ -c /dev/dri/renderD128 ]] || { echo 'Dispositivo de renderização AMD indisponível' >&2; exit 1; }
@@ -76,6 +77,7 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
     --setenv LARP_FSR_PATH 'Z:\port\bin\fsr' \
     --setenv LARP_AMD_GLASS_PREPASS 1 --setenv VKD3D_CONFIG pipeline_library_app_cache \
     --setenv LARP_DSTORAGE_WORKERS "$storage_workers" --setenv LARP_DSTORAGE_STAGING_MB 128 --setenv LARP_DSTORAGE_CACHE_GB 64 \
+    --setenv LARP_CONSOLE "$console" \
     --chdir /port -- /usr/bin/bash -eu -c '
         opts=$(findmnt -no VFS-OPTIONS --target /game)
         [[ ",$opts," == *,ro,* && ",$opts," != *,rw,* ]]
@@ -92,5 +94,7 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
         install -m 644 /d3dcompiler_47.dll "$sys/d3dcompiler_47.dll"
         /proton/bin/wine reg add "HKCU\Software\Wine\AppDefaults\larp.exe" /v Version /t REG_SZ /d win11 /f
         export WINEDLLOVERRIDES="dxgi,d3d12,d3d12core,d3dcompiler_47=n,b"
-        exec /proton/bin/wine /port/bin/larp.exe run "Z:\game\game_scarlett_master.exe" --execute
+        console_args=()
+        if [ -n "${LARP_CONSOLE:-}" ]; then console_args=(--console "$LARP_CONSOLE"); fi
+        exec /proton/bin/wine /port/bin/larp.exe run "Z:\game\game_scarlett_master.exe" "${console_args[@]}" --execute
     '

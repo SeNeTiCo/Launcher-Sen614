@@ -55,6 +55,23 @@ Data: 2026-12-24
 - Em Flatpak, tudo passa por `flatpak-spawn --host`; o wrapper preserva cwd.
 - Logs de execução do Fusion em `~/.local/share/sen614-fusion/logs/larp_xmem/`.
 
+## Perfil do console e configuração mínima
+
+O Fusion expõe apenas o que é necessário para o usuário leigo: pasta do
+jogo (compartilhada com o Xmem), pasta de saves opcional e perfil do console
+(`Series X` padrão ou `Series S`).
+
+- No Xmem, o perfil vira `CONSOLE=series-x|series-s` na linha de comando do
+  `run.sh`; Series S também ajusta os valores ocultos exigidos pela validação
+  antiga (geração de quadros desligada, FSR 4 desligado, saída 1080p).
+- No larp-xmem, o perfil Series S acrescenta `series-s` como nono argumento
+  do script, que passa `--console series-s` ao `larp.exe` depois do caminho
+  do jogo. Series X não acrescenta argumento e preserva o comando original.
+- Resolução, presets gráficos, FSR, frame generation e ajustes avançados não
+  são expostos no Fusion; ficam nos menus dos ports.
+- Instalação manual do larp-xmem, rollback, versões, caminhos técnicos e logs
+  detalhados ficam recolhidos em “Opções avançadas”.
+
 ## Verificações
 
 - Testes golden do argv/script/ambiente, estado/rollback, backup de config,
