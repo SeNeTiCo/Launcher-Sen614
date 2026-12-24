@@ -2642,6 +2642,7 @@ name = "sen614-fusion"
 version = "0.5.0"
 dependencies = [
  "iced",
+ "rustix 1.1.6",
  "sen614-core",
  "sen614-ui-kit",
  "serde",

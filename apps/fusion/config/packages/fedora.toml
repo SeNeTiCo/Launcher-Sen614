@@ -1,0 +1,3 @@
+[packages]
+xmem_build = ["clang", "lld", "llvm", "compiler-rt", "flex", "bison", "mingw64-gcc", "mingw64-gcc-c++", "mingw64-binutils", "mingw-binutils-generic", "wine-devel", "wayland-protocols-devel", "libdrm-devel", "libX11-devel", "libXext-devel", "libXrandr-devel", "libXrender-devel", "libXau-devel", "libpciaccess-devel", "xorg-x11-proto-devel", "kernel-headers", "libstdc++-devel"]
+larpcity_runtime = ["bubblewrap", "systemd", "util-linux-core", "vulkan-loader", "vulkan-tools", "mesa-vulkan-drivers"]
