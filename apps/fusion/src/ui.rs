@@ -81,6 +81,7 @@ struct FusionApp {
     larp_status: Option<larp::StatusInfo>,
     larp_manual_input: String,
     larp_save_input: String,
+    larp_save_current: Option<PathBuf>,
     larp_console: ConsoleProfile,
     larp_advanced: bool,
     larp_busy: bool,
@@ -91,6 +92,7 @@ struct FusionApp {
     lmb_status: Option<lmb::StatusInfo>,
     lmb_manual_input: String,
     lmb_save_input: String,
+    lmb_save_current: Option<PathBuf>,
     lmb_console: ConsoleProfile,
     lmb_advanced: bool,
     lmb_busy: bool,
@@ -98,6 +100,8 @@ struct FusionApp {
     lmb_logs: VecDeque<String>,
     lmb_rx: Option<Receiver<LmbEvent>>,
     lmb_confirm: Option<(Vec<String>, Vec<String>)>,
+    picker_busy: bool,
+    picker_rx: Option<Receiver<PickerEvent>>,
 }
 
 enum XmemEvent {
@@ -127,6 +131,19 @@ enum LmbEvent {
     Done(Result<String, String>),
 }
 
+#[derive(Debug, Clone, Copy)]
+enum PickerTarget {
+    LmbSave,
+    LmbManual,
+    LarpSave,
+    LarpManual,
+}
+
+struct PickerEvent {
+    target: PickerTarget,
+    result: Result<Option<PathBuf>, String>,
+}
+
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
@@ -149,6 +166,8 @@ enum Message {
     XmemConsole(ConsoleProfile),
     LarpManualInput(String),
     LarpSaveInput(String),
+    LarpBrowseSave,
+    LarpBrowseManual,
     LarpConsole(ConsoleProfile),
     LarpUseManual,
     LarpSaveSaveDirectory,
@@ -161,6 +180,8 @@ enum Message {
     RollbackLarp,
     LmbManualInput(String),
     LmbSaveInput(String),
+    LmbBrowseSave,
+    LmbBrowseManual,
     LmbConsole(ConsoleProfile),
     LmbUseManual,
     LmbSaveSaveDirectory,
@@ -226,6 +247,7 @@ impl Default for FusionApp {
             larp_status: larp::status().ok(),
             larp_manual_input: String::new(),
             larp_save_input: String::new(),
+            larp_save_current: None,
             larp_console: ConsoleProfile::SeriesX,
             larp_advanced: false,
             larp_busy: false,
@@ -236,6 +258,7 @@ impl Default for FusionApp {
             lmb_status: lmb::status().ok(),
             lmb_manual_input: String::new(),
             lmb_save_input: String::new(),
+            lmb_save_current: None,
             lmb_console: ConsoleProfile::SeriesX,
             lmb_advanced: false,
             lmb_busy: false,
@@ -243,12 +266,30 @@ impl Default for FusionApp {
             lmb_logs: VecDeque::new(),
             lmb_rx: None,
             lmb_confirm: None,
+            picker_busy: false,
+            picker_rx: None,
         };
         app.refresh_larp();
         app.refresh_lmb();
         app.start_preflight();
         app
     }
+}
+
+fn picker_start_dir(input: &str) -> Option<PathBuf> {
+    let trimmed = input.trim();
+    if !trimmed.is_empty() {
+        let path = PathBuf::from(trimmed);
+        if path.is_dir() {
+            return Some(path);
+        }
+        if let Some(parent) = path.parent().filter(|parent| parent.is_dir()) {
+            return Some(parent.to_path_buf());
+        }
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let downloads = home.join("Downloads");
+    Some(if downloads.is_dir() { downloads } else { home })
 }
 
 fn fallback_status() -> StatusInfo {
@@ -560,6 +601,7 @@ impl FusionApp {
                         .as_ref()
                         .map(|path| path.display().to_string())
                         .unwrap_or_default();
+                    self.larp_save_current = config.save_directory.clone();
                     self.larp_console = config.console;
                 }
                 self.larp_status = Some(status);
@@ -654,6 +696,7 @@ impl FusionApp {
                         .as_ref()
                         .map(|path| path.display().to_string())
                         .unwrap_or_default();
+                    self.lmb_save_current = config.save_directory.clone();
                     self.lmb_console = config.console;
                 }
                 self.lmb_status = Some(status);
@@ -730,6 +773,74 @@ impl FusionApp {
                 }
             },
         );
+    }
+
+    fn start_picker(&mut self, target: PickerTarget, title: &str, start: Option<PathBuf>) {
+        if self.picker_busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.picker_rx = Some(rx);
+        self.picker_busy = true;
+        let title = title.to_string();
+        std::thread::spawn(move || {
+            let result = crate::folder_picker::pick_folder(&title, start.as_deref())
+                .map_err(|error| error.to_string());
+            let _ = tx.send(PickerEvent { target, result });
+        });
+    }
+
+    fn handle_picker_result(
+        &mut self,
+        target: PickerTarget,
+        result: Result<Option<PathBuf>, String>,
+    ) -> Task<Message> {
+        match result {
+            Ok(Some(path)) => match target {
+                PickerTarget::LmbSave => {
+                    self.lmb_save_input = path.display().to_string();
+                    self.update(Message::LmbSaveSaveDirectory)
+                }
+                PickerTarget::LmbManual => {
+                    self.lmb_manual_input = path.display().to_string();
+                    self.update(Message::LmbUseManual)
+                }
+                PickerTarget::LarpSave => {
+                    self.larp_save_input = path.display().to_string();
+                    self.update(Message::LarpSaveSaveDirectory)
+                }
+                PickerTarget::LarpManual => {
+                    self.larp_manual_input = path.display().to_string();
+                    self.update(Message::LarpUseManual)
+                }
+            },
+            Ok(None) => {
+                match target {
+                    PickerTarget::LmbSave | PickerTarget::LmbManual => {
+                        self.lmb_status_line = "Seleção de pasta cancelada.".into();
+                    }
+                    PickerTarget::LarpSave | PickerTarget::LarpManual => {
+                        self.larp_status_line = "Seleção de pasta cancelada.".into();
+                    }
+                }
+                Task::none()
+            }
+            Err(error) => {
+                let message = format!("Erro no seletor de pastas: {error}");
+                match target {
+                    PickerTarget::LmbSave | PickerTarget::LmbManual => {
+                        self.lmb_status_line = message.clone();
+                        self.push_lmb_log(message);
+                    }
+                    PickerTarget::LarpSave | PickerTarget::LarpManual => {
+                        self.larp_status_line = message.clone();
+                        self.push_larp_log(message);
+                    }
+                }
+                self.log_open = true;
+                Task::none()
+            }
+        }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -876,6 +987,12 @@ impl FusionApp {
                             self.refresh_lmb();
                         }
                     }
+                }
+                let picker_result = self.picker_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+                if let Some(event) = picker_result {
+                    self.picker_rx = None;
+                    self.picker_busy = false;
+                    let _ = self.handle_picker_result(event.target, event.result);
                 }
                 Task::none()
             }
@@ -1032,10 +1149,40 @@ impl FusionApp {
                 self.larp_save_input = value;
                 Task::none()
             }
+            Message::LarpBrowseSave => {
+                if !self.larp_busy && !self.picker_busy {
+                    self.larp_status_line = "Escolha a pasta de saves na janela do sistema…".into();
+                    let start = picker_start_dir(&self.larp_save_input);
+                    self.start_picker(
+                        PickerTarget::LarpSave,
+                        "Selecionar pasta de saves do larp-xmem",
+                        start,
+                    );
+                }
+                Task::none()
+            }
+            Message::LarpBrowseManual => {
+                if !self.larp_busy && !self.picker_busy {
+                    self.larp_status_line =
+                        "Escolha a pasta da instalação na janela do sistema…".into();
+                    let start = picker_start_dir(&self.larp_manual_input);
+                    self.start_picker(
+                        PickerTarget::LarpManual,
+                        "Selecionar instalação do larp-xmem",
+                        start,
+                    );
+                }
+                Task::none()
+            }
             Message::LarpUseManual => {
+                if self.larp_busy || self.picker_busy {
+                    return Task::none();
+                }
                 let input = self.larp_manual_input.trim().to_string();
                 if input.is_empty() {
-                    self.larp_status_line = "Informe a pasta que contém o bin/larp.exe.".into();
+                    self.larp_status_line =
+                        "Informe a pasta que contém o bin/larp.exe ou use “Escolher pasta…”."
+                            .into();
                     return Task::none();
                 }
                 self.start_larp_task(
@@ -1052,10 +1199,14 @@ impl FusionApp {
                 Task::none()
             }
             Message::LarpSaveSaveDirectory => {
+                if self.larp_busy || self.picker_busy {
+                    return Task::none();
+                }
                 let input = self.larp_save_input.trim().to_string();
                 if input.is_empty() {
                     self.larp_status_line =
-                        "Informe uma pasta de saves ou use “Usar padrão”.".into();
+                        "Informe uma pasta de saves, use “Escolher pasta…” ou “Usar padrão”."
+                            .into();
                     return Task::none();
                 }
                 self.start_larp_task("Validando pasta de saves do larp-xmem…", move |_r, tx| {
@@ -1162,10 +1313,40 @@ impl FusionApp {
                 self.lmb_save_input = value;
                 Task::none()
             }
+            Message::LmbBrowseSave => {
+                if !self.lmb_busy && !self.picker_busy {
+                    self.lmb_status_line = "Escolha a pasta de saves na janela do sistema…".into();
+                    let start = picker_start_dir(&self.lmb_save_input);
+                    self.start_picker(
+                        PickerTarget::LmbSave,
+                        "Selecionar pasta de saves do larp-more-better",
+                        start,
+                    );
+                }
+                Task::none()
+            }
+            Message::LmbBrowseManual => {
+                if !self.lmb_busy && !self.picker_busy {
+                    self.lmb_status_line =
+                        "Escolha a pasta da instalação na janela do sistema…".into();
+                    let start = picker_start_dir(&self.lmb_manual_input);
+                    self.start_picker(
+                        PickerTarget::LmbManual,
+                        "Selecionar instalação do larp-more-better",
+                        start,
+                    );
+                }
+                Task::none()
+            }
             Message::LmbUseManual => {
+                if self.lmb_busy || self.picker_busy {
+                    return Task::none();
+                }
                 let input = self.lmb_manual_input.trim().to_string();
                 if input.is_empty() {
-                    self.lmb_status_line = "Informe a pasta que contém o bin/larp.exe.".into();
+                    self.lmb_status_line =
+                        "Informe a pasta que contém o bin/larp.exe ou use “Escolher pasta…”."
+                            .into();
                     return Task::none();
                 }
                 self.start_lmb_task(
@@ -1182,10 +1363,14 @@ impl FusionApp {
                 Task::none()
             }
             Message::LmbSaveSaveDirectory => {
+                if self.lmb_busy || self.picker_busy {
+                    return Task::none();
+                }
                 let input = self.lmb_save_input.trim().to_string();
                 if input.is_empty() {
                     self.lmb_status_line =
-                        "Informe uma pasta de saves ou use “Usar padrão”.".into();
+                        "Informe uma pasta de saves, use “Escolher pasta…” ou “Usar padrão”."
+                            .into();
                     return Task::none();
                 }
                 self.start_lmb_task(
@@ -1936,6 +2121,13 @@ impl FusionApp {
                 .color(theme::TEXT_PRIMARY)
         ]
         .spacing(8);
+        if !self.larp_status_line.is_empty() {
+            config = config.push(
+                text(self.larp_status_line.clone())
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
         if let Some(status) = &self.larp_status {
             if !status.xmem_available() {
                 config = config.push(
@@ -1964,23 +2156,38 @@ impl FusionApp {
                 let save_input =
                     text_input("Automático (padrão do larp-xmem)", &self.larp_save_input)
                         .padding(10)
-                        .on_input(Message::LarpSaveInput);
+                        .on_input(Message::LarpSaveInput)
+                        .on_submit(Message::LarpSaveSaveDirectory);
+                let choose_saves = button(text("Escolher pasta…").size(13))
+                    .padding([10, 14])
+                    .style(theme::secondary_button);
+                let choose_saves = if idle && !self.picker_busy {
+                    choose_saves.on_press(Message::LarpBrowseSave)
+                } else {
+                    choose_saves
+                };
                 let save_saves = button(text("Salvar").size(13))
                     .padding([10, 14])
                     .style(theme::secondary_button);
-                let save_saves = if idle && !self.larp_save_input.trim().is_empty() {
-                    save_saves.on_press(Message::LarpSaveSaveDirectory)
-                } else {
-                    save_saves
-                };
+                let save_saves =
+                    if idle && !self.picker_busy && !self.larp_save_input.trim().is_empty() {
+                        save_saves.on_press(Message::LarpSaveSaveDirectory)
+                    } else {
+                        save_saves
+                    };
                 let clear_saves = button(text("Usar padrão").size(13))
                     .padding([10, 14])
                     .style(theme::secondary_button);
-                let clear_saves = if idle {
+                let clear_saves = if idle && !self.picker_busy {
                     clear_saves.on_press(Message::LarpClearSave)
                 } else {
                     clear_saves
                 };
+                let current_save = self
+                    .larp_save_current
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_else(|| "Automático (padrão do larp-xmem)".into());
                 let console = pick_list(
                     ConsoleProfile::ALL,
                     Some(self.larp_console),
@@ -1998,8 +2205,18 @@ impl FusionApp {
                             .size(13)
                             .color(theme::TEXT_PRIMARY),
                     )
+                    .push(
+                        text(format!("Pasta de saves em uso: {current_save}"))
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                    )
+                    .push(
+                        text("Escolha a pasta do jogo, a pasta saves ou a pasta 0009000000000001.")
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                    )
                     .push(save_input)
-                    .push(row![save_saves, clear_saves].spacing(8))
+                    .push(row![choose_saves, save_saves, clear_saves].spacing(8))
                     .push(
                         row![
                             column![
@@ -2033,15 +2250,25 @@ impl FusionApp {
                     let manual_input =
                         text_input("Pasta que contém bin/larp.exe", &self.larp_manual_input)
                             .padding(10)
-                            .on_input(Message::LarpManualInput);
+                            .on_input(Message::LarpManualInput)
+                            .on_submit(Message::LarpUseManual);
+                    let choose_manual = button(text("Escolher pasta…").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let choose_manual = if idle && !self.picker_busy {
+                        choose_manual.on_press(Message::LarpBrowseManual)
+                    } else {
+                        choose_manual
+                    };
                     let use_manual = button(text("Usar esta instalação").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
-                    let use_manual = if idle && !self.larp_manual_input.trim().is_empty() {
-                        use_manual.on_press(Message::LarpUseManual)
-                    } else {
-                        use_manual
-                    };
+                    let use_manual =
+                        if idle && !self.picker_busy && !self.larp_manual_input.trim().is_empty() {
+                            use_manual.on_press(Message::LarpUseManual)
+                        } else {
+                            use_manual
+                        };
                     config = config
                         .push(
                             text("Outra instalação do larp-xmem (avançado)")
@@ -2056,7 +2283,7 @@ impl FusionApp {
                             .color(theme::TEXT_MUTED),
                         )
                         .push(manual_input)
-                        .push(use_manual);
+                        .push(row![choose_manual, use_manual].spacing(8));
                     if !status.manual && status.previous_version.is_some() {
                         let rollback = button(text("Restaurar versão anterior").size(13))
                             .padding([10, 14])
@@ -2257,6 +2484,13 @@ impl FusionApp {
                 .color(theme::TEXT_PRIMARY)
         ]
         .spacing(8);
+        if !self.lmb_status_line.is_empty() {
+            config = config.push(
+                text(self.lmb_status_line.clone())
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
         if let Some(status) = &self.lmb_status {
             if !status.xmem_available() {
                 config = config.push(
@@ -2286,23 +2520,45 @@ impl FusionApp {
                         &self.lmb_save_input,
                     )
                     .padding(10)
-                    .on_input(Message::LmbSaveInput);
+                    .on_input(Message::LmbSaveInput)
+                    .on_submit(Message::LmbSaveSaveDirectory);
+                    let choose_saves = button(text("Escolher pasta…").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let choose_saves = if idle && !self.picker_busy {
+                        choose_saves.on_press(Message::LmbBrowseSave)
+                    } else {
+                        choose_saves
+                    };
                     let save_saves = button(text("Salvar").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
-                    let save_saves = if idle && !self.lmb_save_input.trim().is_empty() {
-                        save_saves.on_press(Message::LmbSaveSaveDirectory)
-                    } else {
-                        save_saves
-                    };
+                    let save_saves =
+                        if idle && !self.picker_busy && !self.lmb_save_input.trim().is_empty() {
+                            save_saves.on_press(Message::LmbSaveSaveDirectory)
+                        } else {
+                            save_saves
+                        };
                     let clear_saves = button(text("Usar padrão").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
-                    let clear_saves = if idle {
+                    let clear_saves = if idle && !self.picker_busy {
                         clear_saves.on_press(Message::LmbClearSave)
                     } else {
                         clear_saves
                     };
+                    let current_save = self
+                        .lmb_save_current
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "Automático ({})",
+                                lmb::home(&crate::paths::data_root())
+                                    .join("state/data")
+                                    .display()
+                            )
+                        });
                     let console = pick_list(
                         ConsoleProfile::ALL,
                         Some(self.lmb_console),
@@ -2320,8 +2576,20 @@ impl FusionApp {
                                 .size(13)
                                 .color(theme::TEXT_PRIMARY),
                         )
+                        .push(
+                            text(format!("Pasta de saves em uso: {current_save}"))
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                        )
+                        .push(
+                            text(
+                                "Escolha a pasta do jogo, a pasta saves ou a pasta 0009000000000001.",
+                            )
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                        )
                         .push(save_input)
-                        .push(row![save_saves, clear_saves].spacing(8))
+                        .push(row![choose_saves, save_saves, clear_saves].spacing(8))
                         .push(
                             row![
                                 column![
@@ -2364,15 +2632,25 @@ impl FusionApp {
                         &self.lmb_manual_input,
                     )
                     .padding(10)
-                    .on_input(Message::LmbManualInput);
+                    .on_input(Message::LmbManualInput)
+                    .on_submit(Message::LmbUseManual);
+                    let choose_manual = button(text("Escolher pasta…").size(13))
+                        .padding([10, 14])
+                        .style(theme::secondary_button);
+                    let choose_manual = if idle && !self.picker_busy {
+                        choose_manual.on_press(Message::LmbBrowseManual)
+                    } else {
+                        choose_manual
+                    };
                     let use_manual = button(text("Usar esta instalação").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
-                    let use_manual = if idle && !self.lmb_manual_input.trim().is_empty() {
-                        use_manual.on_press(Message::LmbUseManual)
-                    } else {
-                        use_manual
-                    };
+                    let use_manual =
+                        if idle && !self.picker_busy && !self.lmb_manual_input.trim().is_empty() {
+                            use_manual.on_press(Message::LmbUseManual)
+                        } else {
+                            use_manual
+                        };
                     config = config
                         .push(
                             text("Outra instalação do larp-more-better (avançado)")
@@ -2387,7 +2665,7 @@ impl FusionApp {
                             .color(theme::TEXT_MUTED),
                         )
                         .push(manual_input)
-                        .push(use_manual);
+                        .push(row![choose_manual, use_manual].spacing(8));
                     if status.installed && !status.manual && status.previous_version.is_some() {
                         let rollback = button(text("Restaurar versão anterior").size(13))
                             .padding([10, 14])

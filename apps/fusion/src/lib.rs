@@ -1,4 +1,5 @@
 pub mod config;
+pub mod folder_picker;
 pub mod packages;
 pub mod paths;
 pub mod ports;

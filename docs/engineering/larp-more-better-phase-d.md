@@ -36,7 +36,7 @@ Data: 2026-12-24
 
 ## Verificações
 
-- `cargo test --workspace --locked`: **128 passed, 0 failed, 1 ignored**
+- `cargo test --workspace --locked`: **131 passed, 0 failed, 1 ignored**
 - `cargo clippy --workspace --locked --all-targets -- -D warnings`: limpo
 - `cargo fmt --all -- --check`: limpo
 - Release e devtools compilados
@@ -45,3 +45,18 @@ Data: 2026-12-24
 
 - Teste visual/interativo do usuário e execução real do jogo pela nova capa
   do Fusion.
+
+## Correção pós-teste manual
+
+- A validação de saves agora aceita também a pasta `0009000000000001` e
+  subpastas dela, normalizando para a raiz de dados que contém
+  `<TITLE_ID>/saves/0009000000000001`. Antes, escolher
+  `.../7952987A/saves/0009000000000001` era rejeitado e o `save_directory`
+  não era gravado.
+- Adicionado seletor nativo de pastas (**Escolher pasta…**) para saves do
+  `larp-more-better`, instalação manual e saves do `larp-xmem`. Usa `kdialog`
+  em Plasma/KDE e `zenity` nos demais ambientes, com fallback entre os dois;
+  executa no host também dentro do Flatpak.
+- A pasta escolhida é validada e salva automaticamente; o painel mostra a
+  pasta de saves em uso, mensagens de status/erro e aceita `Enter` no campo.
+- O campo de saves continua editável como alternativa manual.

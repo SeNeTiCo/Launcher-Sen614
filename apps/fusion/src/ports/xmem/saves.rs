@@ -7,8 +7,9 @@ use std::{
 
 use sen614_core::error::{LauncherError, Result};
 
-/// Accepts the data root, its title directory, or that title's saves directory.
-/// Returns the data root because victory.exe appends <TITLE_ID>/saves itself.
+/// Accepts the data root, its title directory, its saves directory, the
+/// `0009000000000001` slot directory, or any folder inside that slot tree.
+/// Returns the data root because the games append `<TITLE_ID>/saves` itself.
 pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
     let selected =
         fs::canonicalize(selected).map_err(|error| LauncherError::io(selected, error))?;
@@ -21,26 +22,12 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
         ));
     }
     let title = format!("{title_id:08X}");
-    let root = if selected.file_name().is_some_and(|name| name == "saves")
-        && selected
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == title.as_str())
-    {
-        selected.parent().and_then(Path::parent)
-    } else if selected
-        .file_name()
-        .is_some_and(|name| name == title.as_str())
-    {
-        selected.parent()
-    } else {
-        Some(selected.as_path())
-    }
-    .ok_or_else(|| LauncherError::Validation("Pasta de dados do save ausente".into()))?;
+    let root = root_candidate(&selected, &title)
+        .ok_or_else(|| LauncherError::Validation("Pasta de dados do save ausente".into()))?;
     let user = root.join(&title).join("saves/0009000000000001");
     if !user.is_dir() {
         return Err(LauncherError::Validation(format!(
-            "Selecione uma pasta data com {title}/saves/0009000000000001, a pasta {title} ou sua pasta saves"
+            "Selecione a pasta de saves do jogo (a pasta {title}, a pasta saves ou a pasta 0009000000000001)"
         )));
     }
     for provider in directories(&user)? {
@@ -57,7 +44,7 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
                     if entry.file_type().is_ok_and(|kind| kind.is_file())
                         && !name.to_string_lossy().contains('.')
                     {
-                        return Ok(root.to_path_buf());
+                        return Ok(root);
                     }
                 }
             }
@@ -69,7 +56,7 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
                     .is_some_and(|number| number > 0 && name == format!("v{number}"))
                     && valid_version(&version)?
                 {
-                    return Ok(root.to_path_buf());
+                    return Ok(root);
                 }
             }
         }
@@ -77,6 +64,19 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
     Err(LauncherError::Validation(
         "Nenhum save XMEM válido encontrado para este jogo. Preserve toda a estrutura da pasta saves, incluindo manifest e os arquivos de dados.".into(),
     ))
+}
+
+fn root_candidate(selected: &Path, title: &str) -> Option<PathBuf> {
+    for ancestor in selected.ancestors() {
+        if ancestor.file_name().and_then(|name| name.to_str()) != Some(title) {
+            continue;
+        }
+        let saves = ancestor.join("saves");
+        if selected == ancestor || selected.starts_with(&saves) {
+            return ancestor.parent().map(Path::to_path_buf);
+        }
+    }
+    Some(selected.to_path_buf())
 }
 
 fn directories(path: &Path) -> Result<Vec<PathBuf>> {
@@ -154,10 +154,15 @@ mod tests {
             root.clone(),
             root.join("7952987A"),
             root.join("7952987A/saves"),
+            root.join("7952987A/saves/0009000000000001"),
+            root.join("7952987A/saves/0009000000000001/default/slot~abcd/v1"),
         ] {
             assert_eq!(validate(&selected, 0x7952_987A).unwrap(), root);
         }
         assert!(validate(&root, 0x1234_5678).is_err());
+        let unrelated = root.join("7952987A/temp");
+        fs::create_dir_all(&unrelated).unwrap();
+        assert!(validate(&unrelated, 0x7952_987A).is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 
