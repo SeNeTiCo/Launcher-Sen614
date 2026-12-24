@@ -14,4 +14,3 @@ x11_extras = ["libXcursor-devel", "libXi-devel", "libXScrnSaver-devel", "libxkbc
 audio_dev = ["alsa-lib-devel", "pulseaudio-libs-devel"]
 fontconfig_dev = ["fontconfig-devel"]
 radv_driver = ["mesa-vulkan-drivers"]
-pengvin_extras = ["patch", "spirv-tools", "mingw64-gcc", "flex", "bison", "python3-pip", "python3-virtualenv"]

@@ -2638,6 +2638,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sen614-fusion"
+version = "0.5.0"
+dependencies = [
+ "iced",
+ "sen614-core",
+ "sen614-ui-kit",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "sen614-ui-kit"
+version = "0.5.0"
+dependencies = [
+ "iced",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3277,6 +3295,7 @@ version = "0.5.0"
 dependencies = [
  "iced",
  "sen614-core",
+ "sen614-ui-kit",
  "serde",
  "toml",
 ]

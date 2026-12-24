@@ -1,0 +1,2 @@
+[packages]
+pengvin_extras = ["patch", "spirv-tools", "gcc-mingw-w64-x86-64", "flex", "bison", "python3-venv", "python3-pip"]

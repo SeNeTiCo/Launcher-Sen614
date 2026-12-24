@@ -1,15 +1,13 @@
 #[cfg(feature = "devtools")]
 mod devtools;
-mod icons;
 mod legal;
-mod music;
-mod theme;
 mod view;
 mod worker;
 
 use crate::{
     config::{ConfigStore, LauncherConfig},
     core::ports::{self, PortAdapter, PortStatus},
+    fusion,
     services::{
         host, paths,
         updater::{self, UpdateInfo},
@@ -17,6 +15,7 @@ use crate::{
 };
 use iced::{Subscription, Task, Theme};
 use legal::{LegalLink, LegalPage};
+use sen614_ui_kit::{icons, music};
 use std::{
     collections::VecDeque,
     sync::mpsc::{self, Receiver},
@@ -58,6 +57,9 @@ enum Message {
     Open,
     OpenUpdates,
     CloseUpdates,
+    OpenFusionPrompt,
+    ConfirmOpenFusion,
+    CancelOpenFusion,
     ToggleAutoUpdate(bool),
     CheckUpdates,
     InstallUpdate,
@@ -97,6 +99,7 @@ pub struct App {
     missing_tools: Vec<String>,
     deps_supported: bool,
     updates_open: bool,
+    fusion_prompt_open: bool,
     available_update: Option<UpdateInfo>,
     update_installed: bool,
 }
@@ -127,6 +130,7 @@ impl Default for App {
             missing_tools: Vec::new(),
             deps_supported: true,
             updates_open: false,
+            fusion_prompt_open: false,
             available_update: None,
             update_installed: false,
         };
@@ -349,6 +353,33 @@ impl App {
             Message::CloseUpdates => {
                 self.updates_open = false;
             }
+            Message::OpenFusionPrompt => {
+                if self.busy.is_none()
+                    && self.confirm_packages.is_none()
+                    && self.legal_page.is_none()
+                    && !self.updates_open
+                {
+                    self.fusion_prompt_open = true;
+                }
+            }
+            Message::CancelOpenFusion => {
+                self.fusion_prompt_open = false;
+            }
+            Message::ConfirmOpenFusion => {
+                if self.busy.is_none() && self.fusion_prompt_open {
+                    self.fusion_prompt_open = false;
+                    match fusion::launch() {
+                        Ok(()) => {
+                            self.status = "Fusion aberto.".into();
+                            self.line(&self.status.clone());
+                        }
+                        Err(error) => {
+                            self.status = format!("Não foi possível abrir o Fusion: {error}");
+                            self.line(&self.status.clone());
+                        }
+                    }
+                }
+            }
             Message::ToggleAutoUpdate(enabled) => {
                 if self.busy.is_none() {
                     self.config.auto_update = enabled;
@@ -448,11 +479,7 @@ pub fn run() -> Result<(), String> {
             application_id: "sen614".into(),
             ..Default::default()
         },
-        icon: iced::window::icon::from_file_data(
-            include_bytes!("../assets/images/app-icon.png"),
-            None,
-        )
-        .ok(),
+        icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),
         ..Default::default()
     })
     .exit_on_close_request(false)
@@ -482,5 +509,13 @@ mod tests {
         let mut app = App::default();
         app.config.language = crate::i18n::Language::English;
         assert_eq!(app.translate("Instalar PengVIn"), "Install PengVIn");
+    }
+    #[test]
+    fn fusion_prompt_opens_and_cancels_without_launching() {
+        let mut app = App::default();
+        let _ = app.update(Message::OpenFusionPrompt);
+        assert!(app.fusion_prompt_open);
+        let _ = app.update(Message::CancelOpenFusion);
+        assert!(!app.fusion_prompt_open);
     }
 }

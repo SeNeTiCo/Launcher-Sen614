@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sen614-core", "apps/hermes"]
+members = ["crates/sen614-core", "crates/sen614-ui-kit", "apps/hermes", "apps/fusion"]
 default-members = ["apps/hermes"]
 
 [workspace.package]
@@ -11,6 +11,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 sen614-core = { path = "crates/sen614-core" }
+sen614-ui-kit = { path = "crates/sen614-ui-kit" }
 iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "fira-sans", "image", "svg", "tokio", "x11", "wayland"] }
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
 serde = { version = "=1.0.229", features = ["derive"] }

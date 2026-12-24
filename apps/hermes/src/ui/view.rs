@@ -1,10 +1,11 @@
-use super::{icons::icon, legal::LegalPage, theme, *};
+use super::{legal::LegalPage, *};
 use crate::core::ports::PortStatus;
 use crate::services::updater;
 use iced::{
     Alignment, Element, Font, Length,
     widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text},
 };
+use sen614_ui_kit::{icons::icon, theme};
 
 impl App {
     pub(super) fn view(&self) -> Element<'_, Message> {
@@ -34,6 +35,14 @@ impl App {
             .padding([8, 14])
             .style(theme::secondary_button)
             .on_press(Message::OpenUpdates);
+        let experimental = button(self.localized_text("Ports experimentais").size(12))
+            .padding([8, 14])
+            .style(theme::secondary_button);
+        let experimental = if self.busy.is_none() {
+            experimental.on_press(Message::OpenFusionPrompt)
+        } else {
+            experimental
+        };
         let control = container(
             row![
                 mute,
@@ -41,6 +50,8 @@ impl App {
                 updates,
                 Space::new().width(8),
                 licenses,
+                Space::new().width(8),
+                experimental,
                 Space::new().width(Length::Fill),
                 Space::new().width(44),
             ]
@@ -57,6 +68,9 @@ impl App {
         }
         if self.updates_open {
             return self.view_updates();
+        }
+        if self.fusion_prompt_open {
+            return self.view_fusion_prompt();
         }
         if self.confirm_packages.is_some() {
             return self.view_confirm_packages();
@@ -441,6 +455,40 @@ impl App {
             .max_width(640)
             .style(theme::modal_card);
         container(card)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::app_root)
+            .into()
+    }
+
+    fn view_fusion_prompt(&self) -> Element<'_, Message> {
+        let open = button(self.localized_label("play-dark", "Abrir Fusion", 14))
+            .padding([10, 16])
+            .style(theme::purple_button)
+            .on_press(Message::ConfirmOpenFusion);
+        let cancel = button(self.localized_text("Cancelar").size(14))
+            .padding([10, 14])
+            .style(theme::secondary_button)
+            .on_press(Message::CancelOpenFusion);
+        let content = column![
+            self.localized_text("Abrir o Fusion?")
+                .size(22)
+                .color(theme::TEXT_PRIMARY),
+            self.localized_text(
+                "O Fusion abre em uma janela separada e contém ports antigos/experimentais. Eles podem exigir dependências extras e não têm garantia de funcionamento. Use por sua conta e risco.",
+            )
+            .size(14)
+            .color(theme::TEXT_MUTED),
+            row![open, cancel].spacing(10),
+        ]
+        .spacing(12);
+        let modal = container(content)
+            .padding(24)
+            .max_width(620)
+            .style(theme::modal_card);
+        container(modal)
             .width(Length::Fill)
             .height(Length::Fill)
             .center_x(Length::Fill)

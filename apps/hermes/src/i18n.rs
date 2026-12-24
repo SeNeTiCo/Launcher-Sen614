@@ -1433,6 +1433,18 @@ const TRANSLATIONS: &[(&str, &str)] = &[
         "Falha ao salvar o idioma: {error}",
         "Failed to save the language: {error}",
     ),
+    ("Ports experimentais", "Experimental ports"),
+    ("Abrir o Fusion?", "Open Fusion?"),
+    (
+        "O Fusion abre em uma janela separada e contém ports antigos/experimentais. Eles podem exigir dependências extras e não têm garantia de funcionamento. Use por sua conta e risco.",
+        "Fusion opens in a separate window and contains legacy/experimental ports. They may require extra dependencies and are not guaranteed to work. Use at your own risk.",
+    ),
+    ("Abrir Fusion", "Open Fusion"),
+    ("Fusion aberto.", "Fusion opened."),
+    (
+        "Não foi possível abrir o Fusion: {error}",
+        "Could not open Fusion: {error}",
+    ),
 ];
 
 #[cfg(test)]

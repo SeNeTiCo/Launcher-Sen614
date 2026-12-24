@@ -6,7 +6,7 @@ use crate::{
         },
     },
     error::{LauncherError, Result},
-    services::{host, paths, processes, tools},
+    services::{host, packages::DistroFamily, paths, processes, tools},
 };
 use std::{
     fs,
@@ -300,6 +300,15 @@ impl DependencyProvider for PengVin {
             tools: TOOL_KEYS,
         }
     }
+
+    fn package_extras(&self, family: DistroFamily) -> Option<&'static str> {
+        Some(match family {
+            DistroFamily::Fedora => include_str!("../../../config/packages/fedora.toml"),
+            DistroFamily::Debian => include_str!("../../../config/packages/debian.toml"),
+            DistroFamily::Arch => include_str!("../../../config/packages/arch.toml"),
+            DistroFamily::OpenSuse => include_str!("../../../config/packages/opensuse.toml"),
+        })
+    }
 }
 
 impl PortAdapter for PengVin {
@@ -368,7 +377,8 @@ impl PortAdapter for PengVin {
 
 #[cfg(test)]
 mod tests {
-    use super::PACKAGE_KEYS;
+    use super::PengVin;
+    use crate::core::ports::DependencyProvider;
     use crate::services::packages::{self, DistroFamily};
 
     #[test]
@@ -379,8 +389,9 @@ mod tests {
             DistroFamily::Arch,
             DistroFamily::OpenSuse,
         ] {
-            let catalog = packages::catalog(family).unwrap();
-            let expanded = catalog.expand(PACKAGE_KEYS).unwrap();
+            let catalog =
+                packages::catalog_with_extra(family, PengVin.package_extras(family)).unwrap();
+            let expanded = catalog.expand(super::PACKAGE_KEYS).unwrap();
             assert!(!expanded.is_empty());
             assert!(
                 expanded
@@ -398,7 +409,8 @@ mod tests {
             DistroFamily::Arch,
             DistroFamily::OpenSuse,
         ] {
-            let catalog = packages::catalog(family).unwrap();
+            let catalog =
+                packages::catalog_with_extra(family, PengVin.package_extras(family)).unwrap();
             let packages = catalog.expand(&["pengvin_extras"]).unwrap();
             assert!(
                 packages.iter().any(|name| name == "spirv-tools"),

@@ -9,12 +9,12 @@ use std::{
 
 /// Optional menu audio. No playback or disk writes occur in App::default/tests.
 #[derive(Default)]
-pub(super) struct Music {
+pub struct Music {
     child: Option<Child>,
     media: Option<PathBuf>,
     started: Option<Instant>,
     offset: f64,
-    pub(super) muted: bool,
+    pub muted: bool,
 }
 
 impl Music {
@@ -38,11 +38,11 @@ impl Music {
             .open(&path)?;
         // Own the temporary path before writing so Drop also cleans up a failed write.
         self.media = Some(path.clone());
-        file.write_all(include_bytes!("../../assets/audio/menu.webm"))?;
+        file.write_all(include_bytes!("../assets/audio/menu.webm"))?;
         Ok(path)
     }
 
-    pub(super) fn start(&mut self) {
+    pub fn start(&mut self) {
         if self.muted || self.child.is_some() {
             return;
         }
@@ -82,7 +82,7 @@ impl Music {
         }
     }
 
-    pub(super) fn pause(&mut self) {
+    pub fn pause(&mut self) {
         if let Some(started) = self.started.take() {
             self.offset = (self.offset + started.elapsed().as_secs_f64()) % 228.181;
         }
@@ -92,7 +92,7 @@ impl Music {
         }
     }
 
-    pub(super) fn toggle(&mut self) {
+    pub fn toggle(&mut self) {
         if self.muted {
             self.muted = false;
             self.start();

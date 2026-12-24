@@ -61,6 +61,19 @@ impl PackageCatalog {
         Ok(result)
     }
 
+    /// Merges app-owned extra package definitions into the base catalog.
+    pub fn merge_toml(&mut self, text: &str) -> Result<()> {
+        let extra: CatalogFile = toml::from_str(text)?;
+        for (key, names) in extra.packages {
+            if self.packages.insert(key.clone(), names).is_some() {
+                return Err(LauncherError::Validation(format!(
+                    "Dependência lógica duplicada no catálogo: {key}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn allowlist(&self) -> BTreeSet<String> {
         self.packages
             .values()
@@ -71,6 +84,15 @@ impl PackageCatalog {
 
 pub fn catalog(family: DistroFamily) -> Result<PackageCatalog> {
     PackageCatalog::embedded(family)
+}
+
+/// Base catalog plus optional app-owned extras for the given distro family.
+pub fn catalog_with_extra(family: DistroFamily, extra: Option<&str>) -> Result<PackageCatalog> {
+    let mut catalog = catalog(family)?;
+    if let Some(extra) = extra {
+        catalog.merge_toml(extra)?;
+    }
+    Ok(catalog)
 }
 
 /// Maps `/etc/os-release` content to a supported package-manager family.

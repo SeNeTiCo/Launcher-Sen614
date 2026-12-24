@@ -1,7 +1,7 @@
 use crate::{
     error::{LauncherError, Result},
     services::{
-        packages::{self, PackageManager},
+        packages::{self, DistroFamily, PackageManager},
         paths, tools,
     },
 };
@@ -15,6 +15,13 @@ pub struct PortDependencies {
 
 pub trait DependencyProvider {
     fn dependencies(&self) -> PortDependencies;
+
+    /// Optional app-owned extra package groups (`[packages]` TOML) for this
+    /// distro family. The shared base catalogs stay in `sen614-core`.
+    fn package_extras(&self, family: DistroFamily) -> Option<&'static str> {
+        let _ = family;
+        None
+    }
 }
 
 pub fn log_path() -> PathBuf {
@@ -49,7 +56,8 @@ pub fn plan<P: DependencyProvider + ?Sized>(port: &P) -> Result<InstallPlan> {
             missing_tools,
         });
     };
-    let catalog = packages::catalog(manager.family())?;
+    let family = manager.family();
+    let catalog = packages::catalog_with_extra(family, port.package_extras(family))?;
     let packages = catalog.expand(dependencies.packages)?;
     let missing_packages = manager.missing(&packages)?;
     Ok(InstallPlan {
@@ -72,7 +80,8 @@ pub fn ensure<P: DependencyProvider + ?Sized>(
             "Distro não suportada para instalação automática de pacotes. Suportadas: Fedora/Nobara, Debian/Ubuntu/Mint/Pop, Arch/Manjaro/EndeavourOS/CachyOS e openSUSE.".into(),
         ));
     };
-    let catalog = packages::catalog(manager.family())?;
+    let family = manager.family();
+    let catalog = packages::catalog_with_extra(family, port.package_extras(family))?;
     let packages = catalog.expand(dependencies.packages)?;
     let missing = manager.missing(&packages)?;
     if !missing.is_empty() {
