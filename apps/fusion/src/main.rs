@@ -57,6 +57,61 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.len() == 1 && args[0] == "--lmb-status" {
+        return match sen614_fusion::ports::larp_more_better::status() {
+            Ok(status) => {
+                if !status.xmem_available() {
+                    println!("larp-more-better indisponível: Xmem não instalado/adotado.");
+                } else if status.installed {
+                    println!(
+                        "larp-more-better instalado: {} ({})",
+                        status
+                            .package
+                            .as_ref()
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_default(),
+                        if status.manual {
+                            "instalação manual"
+                        } else {
+                            "instalação do Fusion"
+                        }
+                    );
+                    println!(
+                        "Versão ativa: {}",
+                        status.active_version.clone().unwrap_or_default()
+                    );
+                    println!(
+                        "Versão anterior: {}",
+                        status
+                            .previous_version
+                            .clone()
+                            .unwrap_or_else(|| "nenhuma".into())
+                    );
+                } else {
+                    println!("larp-more-better não instalado.");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Falha ao consultar larp-more-better: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.len() == 1 && args[0] == "--lmb-dry-run" {
+        return match sen614_fusion::ports::larp_more_better::dry_run_lines() {
+            Ok(lines) => {
+                for line in lines {
+                    println!("{line}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Dry-run do larp-more-better falhou: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.len() == 1 && args[0] == "--larp-status" {
         return match sen614_fusion::ports::larp_xmem::status() {
             Ok(status) => {
@@ -224,7 +279,7 @@ fn main() -> ExitCode {
         };
     }
     eprintln!(
-        "Uso: sen614-fusion [--version | --data-dir | --preflight | --xmem-status | --xmem-dry-run | --larp-status | --larp-dry-run]"
+        "Uso: sen614-fusion [--version | --data-dir | --preflight | --xmem-status | --xmem-dry-run | --larp-status | --larp-dry-run | --lmb-status | --lmb-dry-run]"
     );
     ExitCode::from(2)
 }

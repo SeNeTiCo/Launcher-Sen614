@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use sen614_core::error::{LauncherError, Result};
+use sen614_core::{
+    error::{LauncherError, Result},
+    services::storage,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::ports::ConsoleProfile;
@@ -42,6 +45,7 @@ pub const PORT_ID: &str = "larp_more_better";
 pub const DISPLAY_NAME: &str = "larp-more-better";
 pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
 pub const MAX_STATE_BYTES: usize = 8192;
+pub const WINE_PREFIX: &str = "prefix-larp-more-better";
 
 /// Required files inside the extracted package root.
 pub const REQUIRED_FILES: &[&str] = &[
@@ -173,6 +177,54 @@ pub struct Configuration {
     /// Optional save root; empty uses home/state/data.
     pub save_directory: Option<PathBuf>,
     pub console: ConsoleProfile,
+}
+
+pub fn load_state(home: &Path) -> Result<State> {
+    let path = state_path(home);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            if text.len() > MAX_STATE_BYTES {
+                return Err(LauncherError::Validation(
+                    "Estado de versões do larp-more-better excede o limite".into(),
+                ));
+            }
+            let state: State = toml::from_str(&text)?;
+            state.validate()?;
+            Ok(state)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+        Err(error) => Err(LauncherError::io(path, error)),
+    }
+}
+
+pub fn save_state(home: &Path, state: &State) -> Result<()> {
+    state.validate()?;
+    storage::write_text(&state_path(home), &toml::to_string_pretty(state)?)
+}
+
+pub fn load_configuration(home: &Path) -> Result<Configuration> {
+    let path = config_path(home);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            if text.len() > MAX_CONFIG_BYTES {
+                return Err(LauncherError::ConfigTooLarge(MAX_CONFIG_BYTES));
+            }
+            Ok(toml::from_str(&text)?)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Configuration::default()),
+        Err(error) => Err(LauncherError::io(path, error)),
+    }
+}
+
+pub fn save_configuration(home: &Path, config: &Configuration) -> Result<()> {
+    let path = config_path(home);
+    if path.is_file() {
+        let backup = home.join("config.toml.launcher-backup");
+        if !backup.exists() {
+            std::fs::copy(&path, &backup).map_err(|error| LauncherError::io(&backup, error))?;
+        }
+    }
+    storage::write_text(&path, &toml::to_string_pretty(config)?)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
