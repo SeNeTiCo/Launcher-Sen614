@@ -12,7 +12,7 @@ use sen614_core::{
         downloads::{self, Digest},
         host,
         packages::DistroFamily,
-        paths, processes,
+        processes,
     },
 };
 
@@ -20,7 +20,10 @@ use super::contract::{
     self, ASSET_NAME, ASSET_SHA256, ASSET_SIZE, ASSET_URL, BUILD_REL, Configuration, DISPLAY_NAME,
     EXE_REL, LAUNCHER_REL, LAUNCHER_SHA256, PACKAGE_ROOT, Release, VERSION, ZEN5_EXE_REL,
 };
-use crate::ports::{ConsoleProfile, larp_xmem as larp, xmem};
+use crate::{
+    paths,
+    ports::{ConsoleProfile, larp_xmem as larp, xmem},
+};
 
 pub(crate) const EXTRACT: &str = r#"
 import pathlib, stat, sys, zipfile
@@ -97,7 +100,7 @@ fn home() -> PathBuf {
     contract::home(&paths::data_root())
 }
 
-fn logs_dir() -> Result<PathBuf> {
+pub(crate) fn logs_dir() -> Result<PathBuf> {
     let directory = paths::data_root().join("logs").join(contract::PORT_ID);
     fs::create_dir_all(&directory).map_err(|error| LauncherError::io(&directory, error))?;
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
@@ -380,7 +383,7 @@ fn canonical_or_raw(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn check_separate(package: &Path, game: &Path) -> Result<()> {
+pub(crate) fn check_separate(package: &Path, game: &Path) -> Result<()> {
     let package = canonical_or_raw(package);
     let game = canonical_or_raw(game);
     if package.starts_with(&game) || game.starts_with(&package) {
@@ -391,7 +394,7 @@ fn check_separate(package: &Path, game: &Path) -> Result<()> {
     Ok(())
 }
 
-fn check_save_separate(save: &Path, game: &Path) -> Result<()> {
+pub(crate) fn check_save_separate(save: &Path, game: &Path) -> Result<()> {
     let save = canonical_or_raw(save);
     let game = canonical_or_raw(game);
     if save.starts_with(&game) || game.starts_with(&save) {
@@ -508,72 +511,6 @@ pub fn installed_package(home: &Path) -> Result<(PathBuf, String)> {
     let package = contract::package_path(home, &state.current)?;
     validate_package(&package, &state.current)?;
     Ok((package, state.current.tag))
-}
-
-pub fn dry_run_lines() -> Result<Vec<String>> {
-    let Some((xmem_root, _source)) = larp::install::xmem_context()? else {
-        return Err(LauncherError::Validation(
-            "Instale ou adote o Xmem antes de jogar o larp-more-better".into(),
-        ));
-    };
-    larp::runtime::validate_runtime(&xmem_root)?;
-    let home = home();
-    let status = status()?;
-    if !status.installed {
-        return Err(LauncherError::Validation(
-            "Instale o larp-more-better antes de jogar".into(),
-        ));
-    }
-    let (package, version) = installed_package(&home)?;
-    let game_dir = crate::settings::game_directory()?.ok_or_else(|| {
-        LauncherError::Validation(
-            "Configure a pasta do jogo em Configurações antes de jogar.".into(),
-        )
-    })?;
-    let game = xmem::game::validate(&game_dir)?;
-    check_separate(&package, &game.directory)?;
-    let config = contract::load_configuration(&home)?;
-    let save_root = if let Some(selected) = &config.save_directory {
-        let save = xmem::saves::validate(selected, game.title_id)?;
-        check_save_separate(&save, &game.directory)?;
-        save
-    } else {
-        home.join("state/data")
-    };
-    let (proton, mesa, _prefix) = larp::runtime::larp_runtime(&xmem_root)?;
-    let compiler = larp::runtime::compiler(&xmem_root)?;
-    let invocation = contract::engine_invocation(config.console, contract::CpuVariant::X86_64V3);
-    let mut lines = vec![
-        format!("package: {}", package.display()),
-        format!("version: {version}"),
-        format!("game: {}", game.directory.display()),
-        format!("title_id: {:08X}", game.title_id),
-        format!("save_root: {}", save_root.display()),
-        format!("config: {}", home.join("state/lmb.toml").display()),
-        format!(
-            "progress: {}",
-            home.join("state/logs/prewarm-progress.json").display()
-        ),
-        format!("host_proton: {}", proton.display()),
-        format!("host_mesa: {}", mesa.display()),
-        format!("host_compiler: {}", compiler.display()),
-        format!("wine_prefix: {}", contract::WINE_PREFIX),
-        wrapper_status_line(),
-        format!("engine_cwd: {}", invocation.cwd),
-        format!("engine_program: /port/{}", invocation.relative_exe),
-    ];
-    for arg in invocation.args {
-        lines.push(format!("engine_arg: {arg}"));
-    }
-    for (key, value) in invocation.env {
-        lines.push(format!("engine_env: {key}={value}"));
-    }
-    lines.push("cpu_variant: automático via bin/larp.exe cpu-variant".into());
-    Ok(lines)
-}
-
-fn wrapper_status_line() -> String {
-    "wrapper: Fase C (bwrap/Proton ainda não implementado nesta fase)".into()
 }
 
 #[cfg(test)]
