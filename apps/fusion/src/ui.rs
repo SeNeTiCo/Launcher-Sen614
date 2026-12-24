@@ -58,6 +58,7 @@ struct FusionApp {
     last_port: Tab,
     config_open: bool,
     log_open: bool,
+    window_focused: bool,
     report: Option<Report>,
     error: Option<String>,
     rx: Option<Receiver<Result<Report, String>>>,
@@ -113,6 +114,7 @@ enum Message {
     RefreshPreflight,
     SelectTab(Tab),
     Nav(input::NavAction),
+    WindowFocus(bool),
     ToggleConfig,
     ToggleLog,
     GameInput(String),
@@ -170,6 +172,7 @@ impl Default for FusionApp {
             last_port: Tab::Xmem,
             config_open: false,
             log_open: false,
+            window_focused: true,
             report: None,
             error: None,
             rx: None,
@@ -247,6 +250,9 @@ impl FusionApp {
 
     fn handle_nav(&mut self, action: input::NavAction) -> Task<Message> {
         use input::NavAction;
+        if !self.window_focused {
+            return Task::none();
+        }
         if self.xmem_confirm.is_some() {
             return match action {
                 NavAction::Back => self.update(Message::CancelXmemInstall),
@@ -666,6 +672,10 @@ impl FusionApp {
                 Task::none()
             }
             Message::AnimTick => Task::none(),
+            Message::WindowFocus(focused) => {
+                self.window_focused = focused;
+                Task::none()
+            }
             Message::RefreshPreflight => {
                 if !self.busy {
                     self.start_preflight();
@@ -952,6 +962,8 @@ impl FusionApp {
             input::keyboard_subscription().map(Message::Nav),
             input::gamepad_subscription().map(Message::Nav),
             iced::window::close_requests().map(|_| Message::Close),
+            input::focus_subscription()
+                .map(|event| Message::WindowFocus(event == input::FocusEvent::Focused)),
         ];
         if self.transition.is_active() {
             subscriptions.push(transition::tick_subscription().map(|_| Message::AnimTick));
@@ -2152,6 +2164,19 @@ fn run_with_music(play_music: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_window_ignores_controller_navigation() {
+        let mut app = FusionApp {
+            window_focused: false,
+            ..FusionApp::default()
+        };
+        let _ = app.update(Message::Nav(input::NavAction::Right));
+        assert_eq!(app.tab, Tab::Xmem);
+        let _ = app.update(Message::WindowFocus(true));
+        let _ = app.update(Message::Nav(input::NavAction::Right));
+        assert_eq!(app.tab, Tab::LarpXmem);
+    }
 
     #[test]
     fn launched_from_hermes_keeps_fusion_music_disabled() {

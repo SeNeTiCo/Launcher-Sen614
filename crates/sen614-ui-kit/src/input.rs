@@ -36,6 +36,33 @@ pub fn keyboard_subscription() -> Subscription<NavAction> {
     keyboard::listen().filter_map(|event| keyboard_action(&event))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusEvent {
+    Focused,
+    Unfocused,
+}
+
+pub fn focus_event(event: &iced::Event) -> Option<FocusEvent> {
+    match event {
+        iced::Event::Window(iced::window::Event::Focused) => Some(FocusEvent::Focused),
+        iced::Event::Window(iced::window::Event::Unfocused) => Some(FocusEvent::Unfocused),
+        _ => None,
+    }
+}
+
+fn focus_listener(
+    event: iced::Event,
+    _status: iced::event::Status,
+    _window: iced::window::Id,
+) -> Option<FocusEvent> {
+    focus_event(&event)
+}
+
+/// Tracks window focus so global evdev gamepad input only affects the focused app.
+pub fn focus_subscription() -> Subscription<FocusEvent> {
+    iced::event::listen_with(focus_listener)
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::{
@@ -391,5 +418,15 @@ mod tests {
             Some(NavAction::Back)
         );
         assert_eq!(keyboard_action(&press(Key::Named(Named::Tab))), None);
+    }
+
+    #[test]
+    fn focus_events_are_recognized() {
+        let focused = iced::Event::Window(iced::window::Event::Focused);
+        let unfocused = iced::Event::Window(iced::window::Event::Unfocused);
+        assert_eq!(focus_event(&focused), Some(FocusEvent::Focused));
+        assert_eq!(focus_event(&unfocused), Some(FocusEvent::Unfocused));
+        let other = iced::Event::Window(iced::window::Event::CloseRequested);
+        assert_eq!(focus_event(&other), None);
     }
 }

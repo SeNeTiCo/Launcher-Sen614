@@ -52,6 +52,7 @@ enum Message {
     ToggleMusic,
     ToggleLog,
     Nav(input::NavAction),
+    WindowFocus(bool),
     Install,
     InstallDependencies,
     ConfirmInstall,
@@ -104,6 +105,7 @@ pub struct App {
     updates_open: bool,
     fusion_prompt_open: bool,
     show_log: bool,
+    window_focused: bool,
     available_update: Option<UpdateInfo>,
     update_installed: bool,
 }
@@ -137,6 +139,7 @@ impl Default for App {
             updates_open: false,
             fusion_prompt_open: false,
             show_log: false,
+            window_focused: true,
             available_update: None,
             update_installed: false,
         };
@@ -191,6 +194,9 @@ impl App {
     }
     fn handle_nav(&mut self, action: input::NavAction) -> Task<Message> {
         use input::NavAction;
+        if !self.window_focused {
+            return Task::none();
+        }
         if self.confirm_packages.is_some() {
             return match action {
                 NavAction::Back => self.update(Message::CancelInstall),
@@ -398,6 +404,7 @@ impl App {
                 }
             }
             Message::AnimTick => {}
+            Message::WindowFocus(focused) => self.window_focused = focused,
             Message::ToggleMusic => self.music.toggle(),
             Message::ToggleLog => self.show_log = !self.show_log,
             Message::Nav(action) => return self.handle_nav(action),
@@ -540,6 +547,8 @@ impl App {
             iced::window::close_requests().map(|_| Message::Close),
             input::keyboard_subscription().map(Message::Nav),
             input::gamepad_subscription().map(Message::Nav),
+            input::focus_subscription()
+                .map(|event| Message::WindowFocus(event == input::FocusEvent::Focused)),
         ];
         if self.transition.is_active() {
             subscriptions.push(transition::tick_subscription().map(|_| Message::AnimTick));
@@ -636,6 +645,17 @@ mod tests {
         let mut app = App::default();
         let _ = app.update(Message::OpenFusionPrompt);
         assert!(app.fusion_prompt_open);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(!app.fusion_prompt_open);
+    }
+    #[test]
+    fn background_window_ignores_navigation() {
+        let mut app = App::default();
+        let _ = app.update(Message::OpenFusionPrompt);
+        app.window_focused = false;
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(app.fusion_prompt_open);
+        let _ = app.update(Message::WindowFocus(true));
         let _ = app.update(Message::Nav(input::NavAction::Back));
         assert!(!app.fusion_prompt_open);
     }
