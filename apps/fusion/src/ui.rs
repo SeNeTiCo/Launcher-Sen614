@@ -3333,6 +3333,7 @@ pub fn run_without_music() -> Result<(), String> {
 }
 
 fn run_with_music(play_music: bool) -> Result<(), String> {
+    sen614_ui_kit::desktop::ensure_local_integration();
     let _config = crate::settings::load()
         .map_err(|error| format!("Falha ao carregar configuração do Fusion: {error}"))?;
     iced::application(
@@ -3351,7 +3352,7 @@ fn run_with_music(play_music: bool) -> Result<(), String> {
     .subscription(FusionApp::subscription)
     .window(iced::window::Settings {
         platform_specific: iced::window::settings::PlatformSpecific {
-            application_id: "io.github.senetico.Sen614.Fusion".into(),
+            application_id: "io.github.senetico.Sen614".into(),
             ..Default::default()
         },
         icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),

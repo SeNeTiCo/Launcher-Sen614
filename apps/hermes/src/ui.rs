@@ -574,6 +574,7 @@ pub fn run() -> Result<(), String> {
     #[cfg(feature = "devtools")]
     devtools::init();
     crate::services::host::require_regular_user().map_err(|e| e.to_string())?;
+    sen614_ui_kit::desktop::ensure_local_integration();
     let result = iced::application(
         || {
             let mut app = App::default();

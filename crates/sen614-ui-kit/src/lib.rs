@@ -1,4 +1,5 @@
 pub mod cover;
+pub mod desktop;
 pub mod icons;
 pub mod input;
 pub mod legal;
@@ -7,6 +8,12 @@ pub mod theme;
 pub mod transition;
 
 pub const APP_ICON: &[u8] = include_bytes!("../assets/images/app-icon.png");
+pub const HERMES_DISPLAY_NAME: &str = concat!("Sen614 ", env!("CARGO_PKG_VERSION"), " \"Hermes\"");
+pub const FUSION_DISPLAY_NAME: &str = concat!(
+    "Sen614 ",
+    env!("CARGO_PKG_VERSION"),
+    " \"Super Saiyajin 2\""
+);
 pub use cover::PORT_COVER;
 
 use std::sync::OnceLock;

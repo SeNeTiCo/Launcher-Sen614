@@ -10,8 +10,4 @@ pub mod settings;
 pub mod tools;
 pub mod ui;
 
-pub const DISPLAY_NAME: &str = concat!(
-    "Sen614 ",
-    env!("CARGO_PKG_VERSION"),
-    " \"Super Saiyajin 2\""
-);
+pub const DISPLAY_NAME: &str = sen614_ui_kit::FUSION_DISPLAY_NAME;
