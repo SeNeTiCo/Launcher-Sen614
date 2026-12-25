@@ -25,7 +25,14 @@ jobs:
       - name: Build Flatpak bundle
         run: |
           flatpak-builder --user --force-clean --default-branch=stable --repo=repo flatpak/build flatpak/io.github.senetico.Sen614.yml
-          flatpak build-bundle repo Sen614.flatpak io.github.senetico.Sen614 stable
+          flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
+            repo Sen614.flatpak io.github.senetico.Sen614 stable
+
+      - name: Smoke test Flatpak bundle
+        run: |
+          flatpak install --user --noninteractive -y ./Sen614.flatpak
+          flatpak run --user io.github.senetico.Sen614 --version
+          flatpak run --user --command=sen614-fusion io.github.senetico.Sen614 --version
 
       - name: Generate update metadata
         if: startsWith(github.ref, 'refs/tags/v')

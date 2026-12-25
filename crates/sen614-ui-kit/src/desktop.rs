@@ -7,7 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::{APP_ICON, APP_ICON_64, APP_ICON_128};
+use crate::{APP_ICON, APP_ICON_64, APP_ICON_128, APP_ICON_256};
 
 const HERMES_ID: &str = "io.github.senetico.Sen614";
 const FUSION_ID: &str = "io.github.senetico.Sen614.Fusion";
@@ -117,6 +117,7 @@ fn ensure_local_integration_at(home: &Path, bin_dir: &Path) -> std::io::Result<b
         fusion_desktop.as_bytes(),
     )?;
     for (size, bytes) in [
+        ("256x256", APP_ICON_256),
         ("192x192", APP_ICON),
         ("128x128", APP_ICON_128),
         ("64x64", APP_ICON_64),
