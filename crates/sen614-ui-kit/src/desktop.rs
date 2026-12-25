@@ -7,7 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::APP_ICON;
+use crate::{APP_ICON, APP_ICON_64, APP_ICON_128};
 
 const HERMES_ID: &str = "io.github.senetico.Sen614";
 const FUSION_ID: &str = "io.github.senetico.Sen614.Fusion";
@@ -91,7 +91,7 @@ fn ensure_local_integration_at(home: &Path, bin_dir: &Path) -> std::io::Result<b
     let hermes_title = format!("Sen614 {version} \"Hermes\"");
     let fusion_title = format!("Sen614 {version} \"Super Saiyajin 2\"");
     let applications = home.join(".local/share/applications");
-    let icons = home.join(".local/share/icons/hicolor/192x192/apps");
+    let icons = home.join(".local/share/icons/hicolor");
     let hermes_exec = bin_dir.join("victory-xmem-launcher");
     let fusion_exec = bin_dir.join("sen614-fusion");
     let hermes_desktop = desktop_entry(
@@ -116,8 +116,19 @@ fn ensure_local_integration_at(home: &Path, bin_dir: &Path) -> std::io::Result<b
         &applications.join(format!("{FUSION_ID}.desktop")),
         fusion_desktop.as_bytes(),
     )?;
-    changed |= write_if_changed(&icons.join(format!("{HERMES_ID}.png")), APP_ICON)?;
-    changed |= write_if_changed(&icons.join(format!("{FUSION_ID}.png")), APP_ICON)?;
+    for (size, bytes) in [
+        ("192x192", APP_ICON),
+        ("128x128", APP_ICON_128),
+        ("64x64", APP_ICON_64),
+    ] {
+        changed |= write_if_changed(
+            &icons
+                .join(size)
+                .join("apps")
+                .join(format!("{HERMES_ID}.png")),
+            bytes,
+        )?;
+    }
     Ok(changed)
 }
 

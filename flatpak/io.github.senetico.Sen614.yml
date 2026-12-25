@@ -32,7 +32,8 @@ modules:
       - install -Dm644 flatpak/io.github.senetico.Sen614.Fusion.desktop /app/share/applications/io.github.senetico.Sen614.Fusion.desktop
       - install -Dm644 flatpak/io.github.senetico.Sen614.metainfo.xml /app/share/metainfo/io.github.senetico.Sen614.metainfo.xml
       - install -Dm644 crates/sen614-ui-kit/assets/images/app-icon.png /app/share/icons/hicolor/192x192/apps/io.github.senetico.Sen614.png
-      - install -Dm644 crates/sen614-ui-kit/assets/images/app-icon.png /app/share/icons/hicolor/192x192/apps/io.github.senetico.Sen614.Fusion.png
+      - install -Dm644 crates/sen614-ui-kit/assets/images/app-icon-128.png /app/share/icons/hicolor/128x128/apps/io.github.senetico.Sen614.png
+      - install -Dm644 crates/sen614-ui-kit/assets/images/app-icon-64.png /app/share/icons/hicolor/64x64/apps/io.github.senetico.Sen614.png
     sources:
       - type: dir
         path: ..
