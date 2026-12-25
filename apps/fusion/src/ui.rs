@@ -54,6 +54,7 @@ impl Tab {
 struct FusionApp {
     music: music::Music,
     music_enabled: bool,
+    language: crate::i18n::Language,
     transition: transition::Transition,
     tab: Tab,
     last_port: Tab,
@@ -195,6 +196,7 @@ enum Message {
     CancelLmbInstall,
     PlayLmb,
     RollbackLmb,
+    Language(crate::i18n::Language),
     ToggleMusic,
     OpenSettings,
     CloseSettings,
@@ -214,6 +216,7 @@ impl Default for FusionApp {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
+        let language = global_config.language;
         let game_directory = global_config.game_directory;
         let save_input = config
             .save_data_directory
@@ -223,6 +226,7 @@ impl Default for FusionApp {
         let mut app = Self {
             music: music::Music::default(),
             music_enabled: true,
+            language,
             transition: transition::Transition::default(),
             tab: Tab::Xmem,
             last_port: Tab::Xmem,
@@ -308,6 +312,23 @@ fn fallback_status() -> StatusInfo {
 }
 
 impl FusionApp {
+    fn translate(&self, value: impl ToString) -> String {
+        self.language.translate(&value.to_string())
+    }
+
+    fn localized_text<'a>(&self, value: impl ToString) -> iced::widget::Text<'a> {
+        iced::widget::text(self.translate(value))
+    }
+
+    fn localized_label<'a>(
+        &self,
+        name: &str,
+        caption: impl ToString,
+        size: u32,
+    ) -> Element<'a, Message> {
+        icons::label(name, self.translate(caption), size)
+    }
+
     fn with_music(music_enabled: bool) -> Self {
         let mut app = Self {
             music_enabled,
@@ -1195,7 +1216,7 @@ impl FusionApp {
                     let start = picker_start_dir(&self.larp_save_input);
                     self.start_picker(
                         PickerTarget::LarpSave,
-                        "Selecionar pasta de saves do larp-xmem",
+                        &self.translate("Selecionar pasta de saves do larp-xmem"),
                         start,
                     );
                 }
@@ -1208,7 +1229,7 @@ impl FusionApp {
                     let start = picker_start_dir(&self.larp_manual_input);
                     self.start_picker(
                         PickerTarget::LarpManual,
-                        "Selecionar instalação do larp-xmem",
+                        &self.translate("Selecionar instalação do larp-xmem"),
                         start,
                     );
                 }
@@ -1359,7 +1380,7 @@ impl FusionApp {
                     let start = picker_start_dir(&self.lmb_save_input);
                     self.start_picker(
                         PickerTarget::LmbSave,
-                        "Selecionar pasta de saves do larp-more-better",
+                        &self.translate("Selecionar pasta de saves do larp-more-better"),
                         start,
                     );
                 }
@@ -1372,7 +1393,7 @@ impl FusionApp {
                     let start = picker_start_dir(&self.lmb_manual_input);
                     self.start_picker(
                         PickerTarget::LmbManual,
-                        "Selecionar instalação do larp-more-better",
+                        &self.translate("Selecionar instalação do larp-more-better"),
                         start,
                     );
                 }
@@ -1502,6 +1523,20 @@ impl FusionApp {
                 );
                 Task::none()
             }
+            Message::Language(language) => {
+                if self.language != language {
+                    let previous = self.language;
+                    match crate::settings::set_language(language) {
+                        Ok(_) => self.language = language,
+                        Err(error) => {
+                            self.language = previous;
+                            self.settings_status = format!("Falha ao salvar o idioma: {error}");
+                            self.settings_open = true;
+                        }
+                    }
+                }
+                Task::none()
+            }
             Message::ToggleMusic => {
                 if self.music_enabled {
                     self.music.toggle();
@@ -1588,41 +1623,49 @@ impl FusionApp {
         } else {
             Space::new().width(44).height(44).into()
         };
-        let compatibility = button(icons::label::<Message>(
-            "check",
-            "Compatibilidade".into(),
-            12,
-        ))
-        .padding([8, 14])
-        .style(move |theme, status| {
-            let mut style = theme::secondary_button(theme, status);
-            if self.tab == Tab::Preflight {
-                style.border.color = theme::ACCENT_PURPLE;
-                style.border.width = 1.5;
-            }
-            style
-        })
-        .on_press(Message::SelectTab(Tab::Preflight));
-        let settings = button(icons::label::<Message>(
-            "settings",
-            "Configurações".into(),
-            12,
-        ))
-        .padding([8, 14])
-        .style(theme::secondary_button)
-        .on_press(Message::OpenSettings);
-        let close = button(text("Fechar").size(12))
+        let compatibility = button(self.localized_label("check", "Compatibilidade", 12))
+            .padding([8, 14])
+            .style(move |theme, status| {
+                let mut style = theme::secondary_button(theme, status);
+                if self.tab == Tab::Preflight {
+                    style.border.color = theme::ACCENT_PURPLE;
+                    style.border.width = 1.5;
+                }
+                style
+            })
+            .on_press(Message::SelectTab(Tab::Preflight));
+        let settings = button(self.localized_label("settings", "Configurações", 12))
+            .padding([8, 14])
+            .style(theme::secondary_button)
+            .on_press(Message::OpenSettings);
+        let close = button(self.localized_text("Fechar").size(12))
             .padding([8, 14])
             .style(theme::secondary_button)
             .on_press(Message::Close);
-        let left = row![mute, Space::new().width(Length::Fill)].width(220);
+        let language_menu = pick_list(
+            crate::i18n::Language::ALL,
+            Some(self.language),
+            Message::Language,
+        )
+        .font(Font::DEFAULT)
+        .text_size(13)
+        .padding([8, 12])
+        .width(130)
+        .style(theme::language_picker)
+        .menu_style(theme::language_menu);
+        let left = row![sen614_ui_kit::app_icon(30.0), Space::new().width(8), mute]
+            .align_y(Alignment::Center)
+            .width(Length::Fixed(360.0));
         let right = row![
             Space::new().width(Length::Fill),
+            language_menu,
+            Space::new().width(8),
             settings,
             Space::new().width(8),
             close,
         ]
-        .width(220);
+        .align_y(Alignment::Center)
+        .width(Length::Fixed(360.0));
         container(
             row![
                 left,
@@ -1639,7 +1682,7 @@ impl FusionApp {
     }
 
     fn view_preflight_page(&self) -> Element<'_, Message> {
-        let back = button(text("Voltar").size(13))
+        let back = button(self.localized_text("Voltar").size(13))
             .padding([8, 12])
             .style(theme::secondary_button)
             .on_press(Message::SelectTab(self.last_port));
@@ -1659,8 +1702,12 @@ impl FusionApp {
         };
         let mut body = column![
             row![
-                text("Compatibilidade").size(22).color(theme::TEXT_PRIMARY),
-                text(status_label).size(12).color(status_color),
+                self.localized_text("Compatibilidade")
+                    .size(22)
+                    .color(theme::TEXT_PRIMARY),
+                self.localized_text(status_label)
+                    .size(12)
+                    .color(status_color),
                 Space::new().width(Length::Fill),
                 back,
             ]
@@ -1685,7 +1732,7 @@ impl FusionApp {
         if self.busy {
             body = body.push(
                 container(
-                    text("Verificando compatibilidade do sistema no host…")
+                    self.localized_text("Verificando compatibilidade do sistema no host…")
                         .size(15)
                         .color(theme::TEXT_PRIMARY),
                 )
@@ -1696,7 +1743,7 @@ impl FusionApp {
         } else if let Some(error) = &self.error {
             body = body.push(
                 container(
-                    text(format!("Não foi possível concluir o preflight: {error}"))
+                    self.localized_text(format!("Não foi possível concluir o preflight: {error}"))
                         .size(14)
                         .color(Color::from_rgb(0.95, 0.45, 0.45)),
                 )
@@ -1707,7 +1754,7 @@ impl FusionApp {
         } else if let Some(report) = &self.report {
             body = self.view_report(body, report);
         }
-        let refresh = button(text("Verificar novamente").size(14))
+        let refresh = button(self.localized_text("Verificar novamente").size(14))
             .padding([10, 16])
             .style(theme::purple_button);
         let refresh = if self.busy {
@@ -1726,12 +1773,14 @@ impl FusionApp {
         body = body.push(
             container(
                 column![
-                    text(format!("Sistema: {}", report.distro))
+                    self.localized_text(format!("Sistema: {}", report.distro))
                         .size(15)
                         .color(theme::TEXT_PRIMARY),
-                    text("Esta tela apenas verifica o ambiente. Nada foi instalado ou alterado.")
-                        .size(12)
-                        .color(theme::TEXT_MUTED),
+                    self.localized_text(
+                        "Esta tela apenas verifica o ambiente. Nada foi instalado ou alterado."
+                    )
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
                 ]
                 .spacing(4),
             )
@@ -1761,8 +1810,12 @@ impl FusionApp {
                 row![
                     marker_box,
                     column![
-                        text(label).size(14).color(theme::TEXT_PRIMARY),
-                        text(detail).size(12).color(theme::TEXT_MUTED),
+                        self.localized_text(label)
+                            .size(14)
+                            .color(theme::TEXT_PRIMARY),
+                        self.localized_text(detail)
+                            .size(12)
+                            .color(theme::TEXT_MUTED),
                     ]
                     .spacing(2)
                     .width(Length::Fill),
@@ -1778,37 +1831,55 @@ impl FusionApp {
                 .style(theme::card),
         );
         if !report.unsupported.is_empty() {
+            let items = report
+                .unsupported
+                .iter()
+                .map(|item| self.translate(item))
+                .collect::<Vec<_>>();
             body = body.push(detail_card(
-                "Não suportado".to_string(),
-                &report.unsupported,
+                self.translate("Não suportado"),
+                &items,
                 Color::from_rgb(0.95, 0.45, 0.45),
             ));
         }
         if !report.missing_packages.is_empty() {
             body = body.push(detail_card(
-                format!("Pacotes ausentes ({})", report.missing_packages.len()),
+                self.translate(format!(
+                    "Pacotes ausentes ({})",
+                    report.missing_packages.len()
+                )),
                 &report.missing_packages,
                 theme::TEXT_PRIMARY,
             ));
         }
         if !report.missing_commands.is_empty() {
             body = body.push(detail_card(
-                "Comandos ausentes no host".to_string(),
+                self.translate("Comandos ausentes no host"),
                 &report.missing_commands,
                 theme::TEXT_PRIMARY,
             ));
         }
         if !report.missing_pkg_config.is_empty() {
+            let items = report
+                .missing_pkg_config
+                .iter()
+                .map(|item| self.translate(item))
+                .collect::<Vec<_>>();
             body = body.push(detail_card(
-                "Bibliotecas/versões mínimas ausentes".to_string(),
-                &report.missing_pkg_config,
+                self.translate("Bibliotecas/versões mínimas ausentes"),
+                &items,
                 theme::TEXT_PRIMARY,
             ));
         }
         if !report.warnings.is_empty() {
+            let items = report
+                .warnings
+                .iter()
+                .map(|item| self.translate(item))
+                .collect::<Vec<_>>();
             body = body.push(detail_card(
-                "Avisos".to_string(),
-                &report.warnings,
+                self.translate("Avisos"),
+                &items,
                 theme::TEXT_MUTED,
             ));
         }
@@ -1829,9 +1900,9 @@ impl FusionApp {
 
     fn config_toggle(&self, name: &str) -> Element<'_, Message> {
         let label = if self.config_open {
-            "Ocultar configuração".to_string()
+            self.translate("Ocultar configuração")
         } else {
-            format!("Configurar {name}")
+            self.translate(format!("Configurar {name}"))
         };
         button(
             container(text(label).size(13))
@@ -1846,12 +1917,12 @@ impl FusionApp {
     }
 
     fn log_toggle(&self) -> Element<'_, Message> {
-        button(icons::label::<Message>(
+        button(self.localized_label(
             "terminal",
             if self.log_open {
-                "Ocultar log".into()
+                "Ocultar log"
             } else {
-                "Mostrar log".into()
+                "Mostrar log"
             },
             12,
         ))
@@ -1880,7 +1951,7 @@ impl FusionApp {
         };
         let primary = if installed {
             let b = button(
-                container(text("Jogar (Xmem)").size(15))
+                container(self.localized_text("Jogar (Xmem)").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -1892,10 +1963,10 @@ impl FusionApp {
             } else {
                 b
             };
-            primary_with_lock(b)
+            primary_with_lock(b, self.translate("Abandonado"))
         } else {
             let b = button(
-                container(text("Instalar Xmem").size(15))
+                container(self.localized_text("Instalar Xmem").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -1907,15 +1978,15 @@ impl FusionApp {
             } else {
                 b
             };
-            primary_with_lock(b)
+            primary_with_lock(b, self.translate("Abandonado"))
         };
         let frame = self.transition.frame();
         let mut center = port_center(PortHero {
             cover: self.view_port_cover(idle, frame),
             name: "Xmem",
-            status: status_label,
+            status: self.translate(status_label),
             status_color,
-            note,
+            note: note.map(|note| self.translate(note)),
             detail_alpha: frame.detail_alpha(),
             primary,
             configure: self.config_toggle("Xmem"),
@@ -1935,7 +2006,7 @@ impl FusionApp {
         let installed = status.installed();
         let idle = !self.xmem_busy;
         let mut config = column![
-            text("Configuração do Xmem")
+            self.localized_text("Configuração do Xmem")
                 .size(15)
                 .color(theme::TEXT_PRIMARY)
         ]
@@ -1943,7 +2014,7 @@ impl FusionApp {
         if installed {
             config = config
                 .push(
-                    text(format!(
+                    self.localized_text(format!(
                         "Xmem pronto — {}",
                         status.source.map(|source| source.label()).unwrap_or("")
                     ))
@@ -1951,21 +2022,25 @@ impl FusionApp {
                     .color(theme::ACCENT_LIME),
                 )
                 .push(
-                    text(self.game_path_text())
+                    self.localized_text(self.game_path_text())
                         .size(11)
                         .color(theme::TEXT_MUTED),
                 )
                 .push(
-                    text(
+                    self.localized_text(
                         "Resolução, qualidade e demais gráficos continuam no menu do próprio Xmem.",
                     )
                     .size(11)
                     .color(theme::TEXT_MUTED),
                 );
-            let save_input = text_input("Automático (padrão do Xmem)", &self.save_input)
-                .padding(10)
-                .on_input(Message::SaveInput);
-            let save_saves = button(text("Salvar").size(13))
+            let save_input = text_input(
+                self.language
+                    .translate_static("Automático (padrão do Xmem)"),
+                &self.save_input,
+            )
+            .padding(10)
+            .on_input(Message::SaveInput);
+            let save_saves = button(self.localized_text("Salvar").size(13))
                 .padding([10, 14])
                 .style(theme::secondary_button);
             let save_saves = if idle {
@@ -1986,12 +2061,14 @@ impl FusionApp {
             .menu_style(theme::language_menu);
             let console_row = row![
                 column![
-                    text("Perfil do console")
+                    self.localized_text("Perfil do console")
                         .size(14)
                         .color(theme::TEXT_PRIMARY),
-                    text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
-                        .size(11)
-                        .color(theme::TEXT_MUTED),
+                    self.localized_text(
+                        "Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM)."
+                    )
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
                 ]
                 .spacing(3)
                 .width(Length::Fill),
@@ -2001,7 +2078,7 @@ impl FusionApp {
             .align_y(Alignment::Center);
             config = config
                 .push(
-                    text("Pasta de saves (opcional — vazio usa o padrão do Xmem)")
+                    self.localized_text("Pasta de saves (opcional — vazio usa o padrão do Xmem)")
                         .size(13)
                         .color(theme::TEXT_PRIMARY),
                 )
@@ -2009,7 +2086,7 @@ impl FusionApp {
                 .push(save_saves)
                 .push(console_row);
             if status.previous_commit.is_some() {
-                let rollback = button(text("Restaurar versão anterior").size(13))
+                let rollback = button(self.localized_text("Restaurar versão anterior").size(13))
                     .padding([10, 14])
                     .style(theme::secondary_button);
                 let rollback = if idle {
@@ -2021,7 +2098,7 @@ impl FusionApp {
             }
         } else {
             config = config.push(
-                text("A instalação nova usa a pasta própria do Fusion. Se existir uma instalação v1 válida, ela é adotada no lugar sem mover arquivos.")
+                self.localized_text("A instalação nova usa a pasta própria do Fusion. Se existir uma instalação v1 válida, ela é adotada no lugar sem mover arquivos.")
                     .size(12)
                     .color(theme::TEXT_MUTED),
             );
@@ -2034,11 +2111,15 @@ impl FusionApp {
     }
 
     fn view_xmem_log(&self) -> Element<'_, Message> {
-        let mut log_content =
-            column![text("Status e log").size(14).color(theme::TEXT_PRIMARY)].spacing(8);
+        let mut log_content = column![
+            self.localized_text("Status e log")
+                .size(14)
+                .color(theme::TEXT_PRIMARY)
+        ]
+        .spacing(8);
         if !self.xmem_status_line.is_empty() {
             log_content = log_content.push(
-                text(&self.xmem_status_line)
+                self.localized_text(&self.xmem_status_line)
                     .size(13)
                     .color(theme::TEXT_PRIMARY),
             );
@@ -2095,17 +2176,17 @@ impl FusionApp {
         };
         let primary = if !xmem_available {
             let b = button(
-                container(text("Instalar larp-xmem").size(15))
+                container(self.localized_text("Instalar larp-xmem").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
             .padding([14, 18])
             .width(Length::Fixed(360.0))
             .style(theme::purple_button);
-            primary_with_lock(b)
+            primary_with_lock(b, self.translate("Abandonado"))
         } else if installed {
             let b = button(
-                container(text("Jogar (larp-xmem)").size(15))
+                container(self.localized_text("Jogar (larp-xmem)").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -2117,10 +2198,10 @@ impl FusionApp {
             } else {
                 b
             };
-            primary_with_lock(b)
+            primary_with_lock(b, self.translate("Abandonado"))
         } else {
             let b = button(
-                container(text("Instalar larp-xmem").size(15))
+                container(self.localized_text("Instalar larp-xmem").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -2132,15 +2213,15 @@ impl FusionApp {
             } else {
                 b
             };
-            primary_with_lock(b)
+            primary_with_lock(b, self.translate("Abandonado"))
         };
         let frame = self.transition.frame();
         let mut center = port_center(PortHero {
             cover: self.view_port_cover(idle, frame),
             name: "larp-xmem",
-            status: status_label,
+            status: self.translate(status_label),
             status_color,
-            note,
+            note: note.map(|note| self.translate(note)),
             detail_alpha: frame.detail_alpha(),
             primary,
             configure: self.config_toggle("larp-xmem"),
@@ -2159,14 +2240,14 @@ impl FusionApp {
     fn view_larp_config(&self) -> Element<'_, Message> {
         let idle = !self.larp_busy;
         let mut config = column![
-            text("Configuração do larp-xmem")
+            self.localized_text("Configuração do larp-xmem")
                 .size(15)
                 .color(theme::TEXT_PRIMARY)
         ]
         .spacing(8);
         if !self.larp_status_line.is_empty() {
             config = config.push(
-                text(self.larp_status_line.clone())
+                self.localized_text(self.larp_status_line.clone())
                     .size(12)
                     .color(theme::TEXT_PRIMARY),
             );
@@ -2174,7 +2255,7 @@ impl FusionApp {
         if let Some(status) = &self.larp_status {
             if !status.xmem_available() {
                 config = config.push(
-                    text("Instale ou adote o Xmem primeiro. O larp-xmem reutiliza o runtime e os componentes gráficos do Xmem.")
+                    self.localized_text("Instale ou adote o Xmem primeiro. O larp-xmem reutiliza o runtime e os componentes gráficos do Xmem.")
                         .size(12)
                         .color(theme::TEXT_MUTED),
                 );
@@ -2187,21 +2268,24 @@ impl FusionApp {
                     "Usando a instalação do Fusion."
                 };
                 config = config
-                    .push(text(source_text).size(12).color(theme::TEXT_MUTED))
-                    .push(text(self.game_path_text()).size(11).color(theme::TEXT_MUTED))
+                    .push(self.localized_text(source_text).size(12).color(theme::TEXT_MUTED))
+                    .push(self.localized_text(self.game_path_text()).size(11).color(theme::TEXT_MUTED))
                     .push(
-                        text(
+                        self.localized_text(
                             "Resolução, qualidade e demais gráficos continuam no menu do próprio larp-xmem.",
                         )
                         .size(11)
                         .color(theme::TEXT_MUTED),
                     );
-                let save_input =
-                    text_input("Automático (padrão do larp-xmem)", &self.larp_save_input)
-                        .padding(10)
-                        .on_input(Message::LarpSaveInput)
-                        .on_submit(Message::LarpSaveSaveDirectory);
-                let choose_saves = button(text("Escolher pasta…").size(13))
+                let save_input = text_input(
+                    self.language
+                        .translate_static("Automático (padrão do larp-xmem)"),
+                    &self.larp_save_input,
+                )
+                .padding(10)
+                .on_input(Message::LarpSaveInput)
+                .on_submit(Message::LarpSaveSaveDirectory);
+                let choose_saves = button(self.localized_text("Escolher pasta…").size(13))
                     .padding([10, 14])
                     .style(theme::secondary_button);
                 let choose_saves = if idle && !self.picker_busy {
@@ -2209,7 +2293,7 @@ impl FusionApp {
                 } else {
                     choose_saves
                 };
-                let save_saves = button(text("Salvar").size(13))
+                let save_saves = button(self.localized_text("Salvar").size(13))
                     .padding([10, 14])
                     .style(theme::secondary_button);
                 let save_saves =
@@ -2218,7 +2302,7 @@ impl FusionApp {
                     } else {
                         save_saves
                     };
-                let clear_saves = button(text("Usar padrão").size(13))
+                let clear_saves = button(self.localized_text("Usar padrão").size(13))
                     .padding([10, 14])
                     .style(theme::secondary_button);
                 let clear_saves = if idle && !self.picker_busy {
@@ -2244,17 +2328,17 @@ impl FusionApp {
                 .menu_style(theme::language_menu);
                 config = config
                     .push(
-                        text("Pasta de saves (opcional)")
+                        self.localized_text("Pasta de saves (opcional)")
                             .size(13)
                             .color(theme::TEXT_PRIMARY),
                     )
                     .push(
-                        text(format!("Pasta de saves em uso: {current_save}"))
+                        self.localized_text(format!("Pasta de saves em uso: {current_save}"))
                             .size(11)
                             .color(theme::TEXT_MUTED),
                     )
                     .push(
-                        text("Escolha a pasta do jogo, a pasta saves ou a pasta 0009000000000001.")
+                        self.localized_text("Escolha a pasta do jogo, a pasta saves ou a pasta 0009000000000001.")
                             .size(11)
                             .color(theme::TEXT_MUTED),
                     )
@@ -2263,10 +2347,10 @@ impl FusionApp {
                     .push(
                         row![
                             column![
-                                text("Perfil do console")
+                                self.localized_text("Perfil do console")
                                     .size(14)
                                     .color(theme::TEXT_PRIMARY),
-                                text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
+                                self.localized_text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
                                     .size(11)
                                     .color(theme::TEXT_MUTED),
                             ]
@@ -2278,7 +2362,7 @@ impl FusionApp {
                         .align_y(Alignment::Center),
                     );
                 let advanced_toggle = button(
-                    text(if self.larp_advanced {
+                    self.localized_text(if self.larp_advanced {
                         "▾ Opções avançadas"
                     } else {
                         "▸ Opções avançadas"
@@ -2290,12 +2374,15 @@ impl FusionApp {
                 .on_press(Message::ToggleLarpAdvanced);
                 config = config.push(advanced_toggle);
                 if self.larp_advanced {
-                    let manual_input =
-                        text_input("Pasta que contém bin/larp.exe", &self.larp_manual_input)
-                            .padding(10)
-                            .on_input(Message::LarpManualInput)
-                            .on_submit(Message::LarpUseManual);
-                    let choose_manual = button(text("Escolher pasta…").size(13))
+                    let manual_input = text_input(
+                        self.language
+                            .translate_static("Pasta que contém bin/larp.exe"),
+                        &self.larp_manual_input,
+                    )
+                    .padding(10)
+                    .on_input(Message::LarpManualInput)
+                    .on_submit(Message::LarpUseManual);
+                    let choose_manual = button(self.localized_text("Escolher pasta…").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let choose_manual = if idle && !self.picker_busy {
@@ -2303,7 +2390,7 @@ impl FusionApp {
                     } else {
                         choose_manual
                     };
-                    let use_manual = button(text("Usar esta instalação").size(13))
+                    let use_manual = button(self.localized_text("Usar esta instalação").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let use_manual =
@@ -2314,12 +2401,12 @@ impl FusionApp {
                         };
                     config = config
                         .push(
-                            text("Outra instalação do larp-xmem (avançado)")
+                            self.localized_text("Outra instalação do larp-xmem (avançado)")
                                 .size(14)
                                 .color(theme::TEXT_PRIMARY),
                         )
                         .push(
-                            text(
+                            self.localized_text(
                                 "Normalmente não é necessário: o Sen614 já encontrou o larp-xmem.",
                             )
                             .size(11)
@@ -2328,9 +2415,10 @@ impl FusionApp {
                         .push(manual_input)
                         .push(row![choose_manual, use_manual].spacing(8));
                     if !status.manual && status.previous_version.is_some() {
-                        let rollback = button(text("Restaurar versão anterior").size(13))
-                            .padding([10, 14])
-                            .style(theme::secondary_button);
+                        let rollback =
+                            button(self.localized_text("Restaurar versão anterior").size(13))
+                                .padding([10, 14])
+                                .style(theme::secondary_button);
                         let rollback = if idle {
                             rollback.on_press(Message::RollbackLarp)
                         } else {
@@ -2340,12 +2428,12 @@ impl FusionApp {
                     }
                     config = config
                         .push(
-                            text("Detalhes técnicos")
+                            self.localized_text("Detalhes técnicos")
                                 .size(14)
                                 .color(theme::TEXT_PRIMARY),
                         )
                         .push(
-                            text(format!(
+                            self.localized_text(format!(
                                 "Versão ativa: {} | Versão anterior: {}",
                                 status.active_version.clone().unwrap_or_default(),
                                 status
@@ -2357,7 +2445,7 @@ impl FusionApp {
                             .color(theme::TEXT_MUTED),
                         )
                         .push(
-                            text(format!(
+                            self.localized_text(format!(
                                 "Pacote: {}",
                                 status
                                     .package
@@ -2369,7 +2457,7 @@ impl FusionApp {
                             .color(theme::TEXT_MUTED),
                         )
                         .push(
-                            text(format!(
+                            self.localized_text(format!(
                                 "Logs: {}",
                                 xmem::logs_dir()
                                     .parent()
@@ -2382,7 +2470,7 @@ impl FusionApp {
                 }
             } else {
                 config = config.push(
-                    text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
+                    self.localized_text("O pacote oficial RC.4 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
                         .size(12)
                         .color(theme::TEXT_MUTED),
                 );
@@ -2413,8 +2501,12 @@ impl FusionApp {
                 .join("\n")
         };
         let log_content = column![
-            text("Status e log").size(14).color(theme::TEXT_PRIMARY),
-            text(status_text).size(13).color(theme::TEXT_PRIMARY),
+            self.localized_text("Status e log")
+                .size(14)
+                .color(theme::TEXT_PRIMARY),
+            self.localized_text(&status_text)
+                .size(13)
+                .color(theme::TEXT_PRIMARY),
             scrollable(
                 text(log_text)
                     .font(Font::MONOSPACE)
@@ -2458,7 +2550,7 @@ impl FusionApp {
         };
         let primary = if !xmem_available {
             let b = button(
-                container(text("Instalar larp-more-better").size(15))
+                container(self.localized_text("Instalar larp-more-better").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -2468,7 +2560,7 @@ impl FusionApp {
             Element::from(b)
         } else if installed {
             let b = button(
-                container(text("Jogar (larp-more-better)").size(15))
+                container(self.localized_text("Jogar (larp-more-better)").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -2483,7 +2575,7 @@ impl FusionApp {
             Element::from(b)
         } else {
             let b = button(
-                container(text("Instalar larp-more-better").size(15))
+                container(self.localized_text("Instalar larp-more-better").size(15))
                     .width(Length::Fill)
                     .align_x(Alignment::Center),
             )
@@ -2501,9 +2593,9 @@ impl FusionApp {
         let mut center = port_center(PortHero {
             cover: self.view_port_cover(idle, frame),
             name: "larp-more-better",
-            status: status_label,
+            status: self.translate(status_label),
             status_color,
-            note,
+            note: note.map(|note| self.translate(note)),
             detail_alpha: frame.detail_alpha(),
             primary,
             configure: self.config_toggle("larp-more-better"),
@@ -2522,14 +2614,14 @@ impl FusionApp {
     fn view_lmb_config(&self) -> Element<'_, Message> {
         let idle = !self.lmb_busy;
         let mut config = column![
-            text("Configuração do larp-more-better")
+            self.localized_text("Configuração do larp-more-better")
                 .size(15)
                 .color(theme::TEXT_PRIMARY)
         ]
         .spacing(8);
         if !self.lmb_status_line.is_empty() {
             config = config.push(
-                text(self.lmb_status_line.clone())
+                self.localized_text(self.lmb_status_line.clone())
                     .size(12)
                     .color(theme::TEXT_PRIMARY),
             );
@@ -2537,7 +2629,7 @@ impl FusionApp {
         if let Some(status) = &self.lmb_status {
             if !status.xmem_available() {
                 config = config.push(
-                    text("Instale ou adote o Xmem primeiro. O larp-more-better reutiliza o runtime e os componentes gráficos do Xmem.")
+                    self.localized_text("Instale ou adote o Xmem primeiro. O larp-more-better reutiliza o runtime e os componentes gráficos do Xmem.")
                         .size(12)
                         .color(theme::TEXT_MUTED),
                 );
@@ -2549,23 +2641,24 @@ impl FusionApp {
                         "Usando a instalação do Fusion."
                     };
                     config = config
-                        .push(text(source_text).size(12).color(theme::TEXT_MUTED))
-                        .push(text(self.game_path_text()).size(11).color(theme::TEXT_MUTED))
+                        .push(self.localized_text(source_text).size(12).color(theme::TEXT_MUTED))
+                        .push(self.localized_text(self.game_path_text()).size(11).color(theme::TEXT_MUTED))
                         .push(
-                            text(
+                            self.localized_text(
                                 "Resolução, qualidade, gráficos e ajustes continuam no menu F10 do próprio larp-more-better.",
                             )
                             .size(11)
                             .color(theme::TEXT_MUTED),
                         );
                     let save_input = text_input(
-                        "Automático (padrão do larp-more-better)",
+                        self.language
+                            .translate_static("Automático (padrão do larp-more-better)"),
                         &self.lmb_save_input,
                     )
                     .padding(10)
                     .on_input(Message::LmbSaveInput)
                     .on_submit(Message::LmbSaveSaveDirectory);
-                    let choose_saves = button(text("Escolher pasta…").size(13))
+                    let choose_saves = button(self.localized_text("Escolher pasta…").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let choose_saves = if idle && !self.picker_busy {
@@ -2573,7 +2666,7 @@ impl FusionApp {
                     } else {
                         choose_saves
                     };
-                    let save_saves = button(text("Salvar").size(13))
+                    let save_saves = button(self.localized_text("Salvar").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let save_saves =
@@ -2582,7 +2675,7 @@ impl FusionApp {
                         } else {
                             save_saves
                         };
-                    let clear_saves = button(text("Usar padrão").size(13))
+                    let clear_saves = button(self.localized_text("Usar padrão").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let clear_saves = if idle && !self.picker_busy {
@@ -2615,17 +2708,17 @@ impl FusionApp {
                     .menu_style(theme::language_menu);
                     config = config
                         .push(
-                            text("Pasta de saves (opcional)")
+                            self.localized_text("Pasta de saves (opcional)")
                                 .size(13)
                                 .color(theme::TEXT_PRIMARY),
                         )
                         .push(
-                            text(format!("Pasta de saves em uso: {current_save}"))
+                            self.localized_text(format!("Pasta de saves em uso: {current_save}"))
                                 .size(11)
                                 .color(theme::TEXT_MUTED),
                         )
                         .push(
-                            text(
+                            self.localized_text(
                                 "Escolha a pasta do jogo, a pasta saves ou a pasta 0009000000000001.",
                             )
                             .size(11)
@@ -2636,10 +2729,10 @@ impl FusionApp {
                         .push(
                             row![
                                 column![
-                                    text("Perfil do console")
+                                    self.localized_text("Perfil do console")
                                         .size(14)
                                         .color(theme::TEXT_PRIMARY),
-                                    text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
+                                    self.localized_text("Series X é o padrão. Series S usa menos memória (6–12 GB de VRAM).")
                                         .size(11)
                                         .color(theme::TEXT_MUTED),
                                 ]
@@ -2652,13 +2745,13 @@ impl FusionApp {
                         );
                 } else {
                     config = config.push(
-                        text("O pacote oficial v0.8.1 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
+                        self.localized_text("O pacote oficial v0.8.1 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
                             .size(12)
                             .color(theme::TEXT_MUTED),
                     );
                 }
                 let advanced_toggle = button(
-                    text(if self.lmb_advanced {
+                    self.localized_text(if self.lmb_advanced {
                         "▾ Opções avançadas"
                     } else {
                         "▸ Opções avançadas"
@@ -2671,13 +2764,15 @@ impl FusionApp {
                 config = config.push(advanced_toggle);
                 if self.lmb_advanced {
                     let manual_input = text_input(
-                        "Pasta extraída do larp-more-better (contém bin/larp.exe)",
+                        self.language.translate_static(
+                            "Pasta extraída do larp-more-better (contém bin/larp.exe)",
+                        ),
                         &self.lmb_manual_input,
                     )
                     .padding(10)
                     .on_input(Message::LmbManualInput)
                     .on_submit(Message::LmbUseManual);
-                    let choose_manual = button(text("Escolher pasta…").size(13))
+                    let choose_manual = button(self.localized_text("Escolher pasta…").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let choose_manual = if idle && !self.picker_busy {
@@ -2685,7 +2780,7 @@ impl FusionApp {
                     } else {
                         choose_manual
                     };
-                    let use_manual = button(text("Usar esta instalação").size(13))
+                    let use_manual = button(self.localized_text("Usar esta instalação").size(13))
                         .padding([10, 14])
                         .style(theme::secondary_button);
                     let use_manual =
@@ -2696,12 +2791,12 @@ impl FusionApp {
                         };
                     config = config
                         .push(
-                            text("Outra instalação do larp-more-better (avançado)")
+                            self.localized_text("Outra instalação do larp-more-better (avançado)")
                                 .size(14)
                                 .color(theme::TEXT_PRIMARY),
                         )
                         .push(
-                            text(
+                            self.localized_text(
                                 "Selecione uma pasta oficial v0.8.1 já extraída, contendo bin/larp.exe. Nada é movido ou alterado nela.",
                             )
                             .size(11)
@@ -2710,9 +2805,10 @@ impl FusionApp {
                         .push(manual_input)
                         .push(row![choose_manual, use_manual].spacing(8));
                     if status.installed && !status.manual && status.previous_version.is_some() {
-                        let rollback = button(text("Restaurar versão anterior").size(13))
-                            .padding([10, 14])
-                            .style(theme::secondary_button);
+                        let rollback =
+                            button(self.localized_text("Restaurar versão anterior").size(13))
+                                .padding([10, 14])
+                                .style(theme::secondary_button);
                         let rollback = if idle {
                             rollback.on_press(Message::RollbackLmb)
                         } else {
@@ -2727,12 +2823,12 @@ impl FusionApp {
                             .join(lmb::contract::PORT_ID);
                         config = config
                             .push(
-                                text("Detalhes técnicos")
+                                self.localized_text("Detalhes técnicos")
                                     .size(14)
                                     .color(theme::TEXT_PRIMARY),
                             )
                             .push(
-                                text(format!(
+                                self.localized_text(format!(
                                     "Versão ativa: {} | Versão anterior: {}",
                                     status.active_version.clone().unwrap_or_default(),
                                     status
@@ -2744,7 +2840,7 @@ impl FusionApp {
                                 .color(theme::TEXT_MUTED),
                             )
                             .push(
-                                text(format!(
+                                self.localized_text(format!(
                                     "Pacote: {}",
                                     status
                                         .package
@@ -2756,7 +2852,7 @@ impl FusionApp {
                                 .color(theme::TEXT_MUTED),
                             )
                             .push(
-                                text(format!(
+                                self.localized_text(format!(
                                     "Configuração: {}",
                                     port_home.join("state/lmb.toml").display()
                                 ))
@@ -2764,7 +2860,7 @@ impl FusionApp {
                                 .color(theme::TEXT_MUTED),
                             )
                             .push(
-                                text(format!("Logs: {}", logs.display()))
+                                self.localized_text(format!("Logs: {}", logs.display()))
                                     .size(11)
                                     .color(theme::TEXT_MUTED),
                             );
@@ -2773,7 +2869,7 @@ impl FusionApp {
             }
         } else {
             config = config.push(
-                text("Não foi possível consultar o estado do larp-more-better.")
+                self.localized_text("Não foi possível consultar o estado do larp-more-better.")
                     .size(12)
                     .color(theme::TEXT_MUTED),
             );
@@ -2799,8 +2895,12 @@ impl FusionApp {
             self.lmb_logs.iter().cloned().collect::<Vec<_>>().join("\n")
         };
         let log_content = column![
-            text("Status e log").size(14).color(theme::TEXT_PRIMARY),
-            text(status_text).size(13).color(theme::TEXT_PRIMARY),
+            self.localized_text("Status e log")
+                .size(14)
+                .color(theme::TEXT_PRIMARY),
+            self.localized_text(&status_text)
+                .size(13)
+                .color(theme::TEXT_PRIMARY),
             scrollable(
                 text(log_text)
                     .font(Font::MONOSPACE)
@@ -2819,7 +2919,7 @@ impl FusionApp {
     }
 
     fn view_settings<'a>(&'a self) -> Element<'a, Message> {
-        let validate = button(text("Validar e salvar").size(14))
+        let validate = button(self.localized_text("Validar e salvar").size(14))
             .padding([10, 16])
             .style(theme::purple_button);
         let validate = if !self.settings_busy && !self.game_input.trim().is_empty() {
@@ -2827,7 +2927,7 @@ impl FusionApp {
         } else {
             validate
         };
-        let close = button(text("Fechar").size(14))
+        let close = button(self.localized_text("Fechar").size(14))
             .padding([10, 14])
             .style(theme::secondary_button);
         let close = if self.settings_busy {
@@ -2842,21 +2942,21 @@ impl FusionApp {
         };
         let content = column![
             row![
-                text("Configurações").size(22).color(theme::TEXT_PRIMARY),
+                self.localized_text("Configurações").size(22).color(theme::TEXT_PRIMARY),
                 Space::new().width(Length::Fill),
                 close,
             ]
             .align_y(Alignment::Center),
-            text("Pasta do jogo").size(15).color(theme::TEXT_PRIMARY),
-            text("Configuração global usada por todos os ports: Xmem, larp-xmem, larp-more-better e futuros.")
+            self.localized_text("Pasta do jogo").size(15).color(theme::TEXT_PRIMARY),
+            self.localized_text("Configuração global usada por todos os ports: Xmem, larp-xmem, larp-more-better e futuros.")
                 .size(12)
                 .color(theme::TEXT_MUTED),
-            text_input("Caminho da pasta do jogo", &self.game_input)
+            text_input(self.language.translate_static("Caminho da pasta do jogo"), &self.game_input)
                 .padding(10)
                 .on_input(Message::GameInput),
             validate,
-            text(status).size(13).color(theme::TEXT_PRIMARY),
-            text("Cada port mantém a própria pasta de saves para evitar corrupção. Configure os saves em Configurar no port.")
+            self.localized_text(&status).size(13).color(theme::TEXT_PRIMARY),
+            self.localized_text("Cada port mantém a própria pasta de saves para evitar corrupção. Configure os saves em Configurar no port.")
                 .size(11)
                 .color(theme::TEXT_MUTED),
         ]
@@ -2875,22 +2975,22 @@ impl FusionApp {
     }
 
     fn view_confirm_game_legal(&self) -> Element<'_, Message> {
-        let confirm = button(text("Sim, confirmo").size(14))
+        let confirm = button(self.localized_text("Sim, confirmo").size(14))
             .padding([10, 16])
             .style(theme::purple_button)
             .on_press(Message::ConfirmGameLegal);
-        let cancel = button(text("Não").size(14))
+        let cancel = button(self.localized_text("Não").size(14))
             .padding([10, 14])
             .style(theme::secondary_button)
             .on_press(Message::CancelGameLegal);
         let content = column![
-            text("Confirmação de cópia legal")
+            self.localized_text("Confirmação de cópia legal")
                 .size(22)
                 .color(theme::TEXT_PRIMARY),
-            text("Você confirma que obteve uma cópia legal do jogo e tem direito de usá-lo neste computador?")
+            self.localized_text("Você confirma que obteve uma cópia legal do jogo e tem direito de usá-lo neste computador?")
                 .size(14)
                 .color(theme::TEXT_MUTED),
-            text("Sem essa confirmação, a pasta do jogo não será validada nem salva.")
+            self.localized_text("Sem essa confirmação, a pasta do jogo não será validada nem salva.")
                 .size(12)
                 .color(theme::TEXT_MUTED),
             row![confirm, cancel].spacing(10),
@@ -2914,26 +3014,28 @@ impl FusionApp {
         packages: &[String],
         tools: &[String],
     ) -> Element<'a, Message> {
-        let confirm = button(text("Autorizar e instalar").size(14))
+        let confirm = button(self.localized_text("Autorizar e instalar").size(14))
             .padding([10, 16])
             .style(theme::purple_button)
             .on_press(Message::ConfirmLmbInstall);
-        let cancel = button(text("Cancelar").size(14))
+        let cancel = button(self.localized_text("Cancelar").size(14))
             .padding([10, 14])
             .style(theme::secondary_button)
             .on_press(Message::CancelLmbInstall);
         let mut content = column![
-            text("O que falta instalar")
+            self.localized_text("O que falta instalar")
                 .size(22)
                 .color(theme::TEXT_PRIMARY),
-            text("O sistema pedirá sua senha (Polkit) para instalar pacotes no host:")
-                .size(14)
-                .color(theme::TEXT_MUTED),
+            self.localized_text(
+                "O sistema pedirá sua senha (Polkit) para instalar pacotes no host:"
+            )
+            .size(14)
+            .color(theme::TEXT_MUTED),
         ]
         .spacing(12);
         if !packages.is_empty() {
             content = content.push(
-                text("Pacotes do sistema")
+                self.localized_text("Pacotes do sistema")
                     .size(15)
                     .color(theme::TEXT_PRIMARY),
             );
@@ -2944,7 +3046,11 @@ impl FusionApp {
             );
         }
         if !tools.is_empty() {
-            content = content.push(text("Ferramentas").size(15).color(theme::TEXT_PRIMARY));
+            content = content.push(
+                self.localized_text("Ferramentas")
+                    .size(15)
+                    .color(theme::TEXT_PRIMARY),
+            );
             content = content.push(text(tools.join(", ")).size(12).color(theme::TEXT_PRIMARY));
         }
         content = content.push(row![confirm, cancel].spacing(10));
@@ -2966,26 +3072,28 @@ impl FusionApp {
         packages: &[String],
         tools: &[String],
     ) -> Element<'a, Message> {
-        let confirm = button(text("Autorizar e instalar").size(14))
+        let confirm = button(self.localized_text("Autorizar e instalar").size(14))
             .padding([10, 16])
             .style(theme::purple_button)
             .on_press(Message::ConfirmLarpInstall);
-        let cancel = button(text("Cancelar").size(14))
+        let cancel = button(self.localized_text("Cancelar").size(14))
             .padding([10, 14])
             .style(theme::secondary_button)
             .on_press(Message::CancelLarpInstall);
         let mut content = column![
-            text("O que falta instalar")
+            self.localized_text("O que falta instalar")
                 .size(22)
                 .color(theme::TEXT_PRIMARY),
-            text("O sistema pedirá sua senha (Polkit) para instalar pacotes no host:")
-                .size(14)
-                .color(theme::TEXT_MUTED),
+            self.localized_text(
+                "O sistema pedirá sua senha (Polkit) para instalar pacotes no host:"
+            )
+            .size(14)
+            .color(theme::TEXT_MUTED),
         ]
         .spacing(12);
         if !packages.is_empty() {
             content = content.push(
-                text("Pacotes do sistema")
+                self.localized_text("Pacotes do sistema")
                     .size(15)
                     .color(theme::TEXT_PRIMARY),
             );
@@ -2996,7 +3104,11 @@ impl FusionApp {
             );
         }
         if !tools.is_empty() {
-            content = content.push(text("Ferramentas").size(15).color(theme::TEXT_PRIMARY));
+            content = content.push(
+                self.localized_text("Ferramentas")
+                    .size(15)
+                    .color(theme::TEXT_PRIMARY),
+            );
             content = content.push(text(tools.join(", ")).size(12).color(theme::TEXT_PRIMARY));
         }
         content = content.push(row![confirm, cancel].spacing(10));
@@ -3018,26 +3130,28 @@ impl FusionApp {
         packages: &[String],
         tools: &[String],
     ) -> Element<'a, Message> {
-        let confirm = button(text("Autorizar e instalar").size(14))
+        let confirm = button(self.localized_text("Autorizar e instalar").size(14))
             .padding([10, 16])
             .style(theme::purple_button)
             .on_press(Message::ConfirmXmemInstall);
-        let cancel = button(text("Cancelar").size(14))
+        let cancel = button(self.localized_text("Cancelar").size(14))
             .padding([10, 14])
             .style(theme::secondary_button)
             .on_press(Message::CancelXmemInstall);
         let mut content = column![
-            text("O que falta instalar")
+            self.localized_text("O que falta instalar")
                 .size(22)
                 .color(theme::TEXT_PRIMARY),
-            text("O sistema pedirá sua senha (Polkit) para instalar pacotes no host:")
-                .size(14)
-                .color(theme::TEXT_MUTED),
+            self.localized_text(
+                "O sistema pedirá sua senha (Polkit) para instalar pacotes no host:"
+            )
+            .size(14)
+            .color(theme::TEXT_MUTED),
         ]
         .spacing(12);
         if !packages.is_empty() {
             content = content.push(
-                text("Pacotes do sistema")
+                self.localized_text("Pacotes do sistema")
                     .size(15)
                     .color(theme::TEXT_PRIMARY),
             );
@@ -3048,7 +3162,11 @@ impl FusionApp {
             );
         }
         if !tools.is_empty() {
-            content = content.push(text("Ferramentas").size(15).color(theme::TEXT_PRIMARY));
+            content = content.push(
+                self.localized_text("Ferramentas")
+                    .size(15)
+                    .color(theme::TEXT_PRIMARY),
+            );
             content = content.push(text(tools.join(", ")).size(12).color(theme::TEXT_PRIMARY));
         }
         content = content.push(row![confirm, cancel].spacing(10));
@@ -3094,9 +3212,9 @@ fn nav_arrow<'a>(
 struct PortHero<'a> {
     cover: Element<'a, Message>,
     name: &'static str,
-    status: &'static str,
+    status: String,
     status_color: Color,
-    note: Option<&'static str>,
+    note: Option<String>,
     detail_alpha: f32,
     primary: Element<'a, Message>,
     configure: Element<'a, Message>,
@@ -3152,14 +3270,17 @@ fn centered_or_scroll<'a>(
     }
 }
 
-fn primary_with_lock<'a>(button: iced::widget::Button<'a, Message>) -> Element<'a, Message> {
-    row![Space::new().width(38), button, abandoned_lock(),]
+fn primary_with_lock<'a>(
+    button: iced::widget::Button<'a, Message>,
+    label: String,
+) -> Element<'a, Message> {
+    row![Space::new().width(38), button, abandoned_lock(label),]
         .spacing(10)
         .align_y(Alignment::Center)
         .into()
 }
 
-fn abandoned_lock<'a>() -> Element<'a, Message> {
+fn abandoned_lock<'a>(label: String) -> Element<'a, Message> {
     let lock = container(icons::icon::<Message>("lock"))
         .padding(10)
         .style(|_theme| container::Style {
@@ -3173,7 +3294,7 @@ fn abandoned_lock<'a>() -> Element<'a, Message> {
         });
     iced::widget::tooltip(
         lock,
-        text("Abandonado").size(12).color(theme::TEXT_PRIMARY),
+        text(label).size(12).color(theme::TEXT_PRIMARY),
         iced::widget::tooltip::Position::Top,
     )
     .gap(6)
@@ -3191,7 +3312,7 @@ fn abandoned_lock<'a>() -> Element<'a, Message> {
     .into()
 }
 
-fn detail_card<'a>(title: String, items: &'a [String], item_color: Color) -> Element<'a, Message> {
+fn detail_card<'a>(title: String, items: &[String], item_color: Color) -> Element<'a, Message> {
     let mut content = column![text(title).size(15).color(theme::TEXT_PRIMARY)].spacing(8);
     for item in items {
         content = content.push(text(format!("• {item}")).size(12).color(item_color));
@@ -3225,12 +3346,12 @@ fn run_with_music(play_music: bool) -> Result<(), String> {
         FusionApp::update,
         FusionApp::view,
     )
-    .title("Sen614 Fusion — Experimental")
+    .title(crate::DISPLAY_NAME)
     .theme(Theme::TokyoNight)
     .subscription(FusionApp::subscription)
     .window(iced::window::Settings {
         platform_specific: iced::window::settings::PlatformSpecific {
-            application_id: "sen614-fusion".into(),
+            application_id: "io.github.senetico.Sen614.Fusion".into(),
             ..Default::default()
         },
         icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),
@@ -3333,6 +3454,24 @@ mod tests {
         assert!(app.settings_status.contains("cancelada"));
         let _ = app.update(Message::ValidateGame);
         assert!(app.game_legal_confirm);
+    }
+
+    #[test]
+    fn language_helper_translates_fusion_ui_text() {
+        let app = FusionApp {
+            language: crate::i18n::Language::English,
+            ..FusionApp::default()
+        };
+        assert_eq!(app.translate("Pasta do jogo"), "Game folder");
+        assert_eq!(
+            app.language.translate_static("Validar e salvar"),
+            "Validate and save"
+        );
+        let app = FusionApp {
+            language: crate::i18n::Language::Portuguese,
+            ..FusionApp::default()
+        };
+        assert_eq!(app.translate("Pasta do jogo"), "Pasta do jogo");
     }
 
     #[test]

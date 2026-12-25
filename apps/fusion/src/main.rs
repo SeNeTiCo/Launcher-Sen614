@@ -1,13 +1,13 @@
 use std::process::ExitCode;
 
-use sen614_fusion::{paths, preflight, ui};
+use sen614_fusion::{DISPLAY_NAME, paths, preflight, ui};
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     let no_music = args.iter().any(|arg| arg == "--no-music");
     args.retain(|arg| arg != "--no-music");
     if args.len() == 1 && args[0] == "--version" {
-        println!("Sen614 Fusion {}", env!("CARGO_PKG_VERSION"));
+        println!("{DISPLAY_NAME}");
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == "--data-dir" {

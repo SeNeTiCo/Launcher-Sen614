@@ -8,8 +8,10 @@ fn version_identifies_the_fusion_binary() {
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("Sen614 Fusion"));
-    assert!(stdout.contains(env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        stdout.trim(),
+        format!("Sen614 {} \"Super Saiyajin 2\"", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]

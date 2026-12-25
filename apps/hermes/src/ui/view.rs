@@ -59,7 +59,14 @@ impl App {
         .width(150)
         .style(theme::language_picker)
         .menu_style(theme::language_menu);
-        let left_slot = row![mute, Space::new().width(Length::Fill)].width(150);
+        let left_slot = row![
+            sen614_ui_kit::app_icon(30.0),
+            Space::new().width(8),
+            mute,
+            Space::new().width(Length::Fill),
+        ]
+        .align_y(Alignment::Center)
+        .width(150);
         let control = container(
             row![
                 left_slot,

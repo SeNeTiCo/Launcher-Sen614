@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Sen614
+Name=Sen614 0.9.0 "Hermes"
 Comment=Instalador de dependências e ports com launchers próprios
+Comment[en]=Installer for dependencies and ports with their own launchers
 Exec=victory-xmem-launcher
 Icon=io.github.senetico.Sen614
 Terminal=false
 Categories=Game;Utility;
 StartupNotify=true
+StartupWMClass=io.github.senetico.Sen614

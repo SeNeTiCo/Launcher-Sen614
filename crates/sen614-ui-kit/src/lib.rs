@@ -8,3 +8,22 @@ pub mod transition;
 
 pub const APP_ICON: &[u8] = include_bytes!("../assets/images/app-icon.png");
 pub use cover::PORT_COVER;
+
+use std::sync::OnceLock;
+
+use iced::{
+    Element, Length,
+    widget::{image, image::Handle},
+};
+
+/// Shared handle for the Sen614 application icon rendered inside the UI.
+pub fn app_icon<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    static HANDLE: OnceLock<Handle> = OnceLock::new();
+    let handle = HANDLE.get_or_init(|| Handle::from_bytes(APP_ICON)).clone();
+    image(handle)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .content_fit(iced::ContentFit::Contain)
+        .border_radius(size * 0.2)
+        .into()
+}

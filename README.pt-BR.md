@@ -1,12 +1,12 @@
-# Sen614 v0.5.0 "Fusion"
+# Sen614 0.9.0 "Hermes"
 
 [English](README.md) | **Português (Brasil)**
 
-**VIctory-xmem (Xmem) e LarpCity no mesmo launcher para Fedora Linux com GPU AMD.**
+**Sen614 0.9.0 "Hermes" e o Fusion "Super Saiyajin 2" para Fedora Linux com GPU AMD.**
 
 Instale, abra e atualize seus ports em uma interface em português ou inglês. Use instalações e saves que você já tem e ajuste os gráficos pelo menu do próprio port.
 
-[▶ Veja o Fusion em ação](https://youtu.be/exh24Iy06N4) · [Downloads](https://github.com/SeNeTiCo/launcher-Sen614/releases) · [Apoie no Ko-fi](https://ko-fi.com/senetico) · [Notas da versão](docs/releases/0.5.0.md)
+[▶ Veja o Fusion em ação](https://youtu.be/exh24Iy06N4) · [Downloads](https://github.com/SeNeTiCo/launcher-Sen614/releases) · [Apoie no Ko-fi](https://ko-fi.com/senetico) · [Notas da versão](docs/releases/0.9.0.md)
 
 ## O que você pode fazer
 
@@ -46,13 +46,13 @@ O valor de Commit corresponde à leitura do monitor de desempenho e não represe
 ### Ambiente de testes
 
 - **Versão 0.0.1:** processo de instalação testado em um ambiente limpo do Fedora KDE 45, contendo apenas os aplicativos padrão do sistema, ChatGPT e OBS Studio.
-- **Versão 0.5.0 Fusion:** testada no mesmo ambiente, já utilizado anteriormente. O processo completo de instalação desta versão em um sistema limpo ainda não foi revalidado.
+- **Versão 0.9.0 "Hermes" / "Super Saiyajin 2":** inclui o Fusion integrado, tradução Português/English no Fusion, ícone do Sen614 e confirmação de cópia legal.
 
 ## Download e primeiros passos
 
-**[Baixar Sen614 v0.5.0 Fusion](https://github.com/SeNeTiCo/launcher-Sen614/releases)**
+**[Baixar Sen614 0.9.0 "Hermes"](https://github.com/SeNeTiCo/launcher-Sen614/releases)**
 
-1. Na página de Releases, baixe o arquivo `Sen614-0.5.0-fedora-x86_64`.
+1. Na página de Releases, baixe o arquivo `Sen614.flatpak`.
 2. Na pasta **Downloads**, abra o arquivo pelo Dolphin. Se ele pedir confirmação, escolha **Executar**.
 3. Se faltar permissão para abrir o arquivo, clique nele com o botão direito, vá até **Propriedades → Permissões**, permita a execução e abra o arquivo novamente.
 
@@ -99,8 +99,8 @@ Toda contribuição é voluntária.
 Na pasta do download, execute os comandos como usuário comum, sem `sudo`.
 
 ```bash
-chmod +x ./Sen614-0.5.0-fedora-x86_64
-./Sen614-0.5.0-fedora-x86_64
+chmod +x ./Sen614-0.9.0-fedora-x86_64
+./Sen614-0.9.0-fedora-x86_64
 ```
 
 ### Requisitos técnicos
@@ -114,27 +114,28 @@ chmod +x ./Sen614-0.5.0-fedora-x86_64
 - O ambiente gerenciado utiliza GE-Proton e Mesa RADV privados. É possível restaurar seleções anteriores ou uma combinação marcada como funcional.
 - O Fusion utiliza a base gráfica do Xmem para executar o LarpCity.
 - Alguns componentes da base Xmem referenciam a revisão `6d35379e9622b490ffcd1ff6b77da212c4554aa5`. Uma revisão qualquer não garante uma base compatível.
-- Os dados gerenciados ficam em `~/.local/share/victory-xmem-launcher` ou em `$XDG_DATA_HOME/victory-xmem-launcher`. Pastas selecionadas manualmente permanecem nos locais escolhidos.
+- Os dados gerenciados do Hermes ficam em `~/.local/share/sen614` e os do Fusion em `~/.local/share/sen614-fusion`. Instalações legadas do Xmem em `~/.local/share/victory-xmem-launcher` continuam sendo adotadas.
 - Integrações opcionais: `ffplay` para música, MangoHud nos caminhos compatíveis e `wl-copy` no Wayland.
 
 ### Compilação a partir do código-fonte
 
 O Sen614 é desenvolvido em Rust com Iced.
 
-Quem baixou `Sen614-0.5.0-fedora-x86_64` já possui o launcher pronto para abrir e não precisa realizar esta etapa.
+Quem baixou `Sen614.flatpak` já possui o launcher pronto para abrir e não precisa realizar esta etapa.
 
 Para compilar o Sen614 no Fedora, utilize o Rust **1.100.1**, especificado em `rust-toolchain.toml`, e execute o comando na pasta do projeto:
 
 ```bash
-cargo build --release --locked
+cargo build --release --locked --workspace
 ```
 
-Por padrão, o Cargo gera o executável nativo do Linux em `target/release/victory-xmem-launcher`.
+O build do workspace gera os executáveis `target/release/victory-xmem-launcher` (Hermes) e `target/release/sen614-fusion` (Fusion).
 
 Para abrir o launcher compilado, execute como usuário comum:
 
 ```bash
 ./target/release/victory-xmem-launcher
+./target/release/sen614-fusion
 ```
 
 A preparação dos componentes necessários para executar os ports é uma etapa separada da compilação do launcher.

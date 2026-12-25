@@ -2676,7 +2676,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sen614-core"
-version = "0.5.0"
+version = "0.9.0"
 dependencies = [
  "rustix 1.1.6",
  "serde",
@@ -2687,7 +2687,7 @@ dependencies = [
 
 [[package]]
 name = "sen614-fusion"
-version = "0.5.0"
+version = "0.9.0"
 dependencies = [
  "iced",
  "rustix 1.1.6",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "sen614-ui-kit"
-version = "0.5.0"
+version = "0.9.0"
 dependencies = [
  "evdev",
  "iced",
@@ -3348,7 +3348,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "victory-xmem-launcher"
-version = "0.5.0"
+version = "0.9.0"
 dependencies = [
  "iced",
  "sen614-core",

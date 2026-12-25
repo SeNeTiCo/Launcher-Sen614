@@ -25,11 +25,14 @@ modules:
       build-args:
         - --share=network
     build-commands:
-      - cargo build --release --locked
+      - cargo build --release --locked --workspace
       - install -Dm755 target/release/victory-xmem-launcher /app/bin/victory-xmem-launcher
+      - install -Dm755 target/release/sen614-fusion /app/bin/sen614-fusion
       - install -Dm644 flatpak/io.github.senetico.Sen614.desktop /app/share/applications/io.github.senetico.Sen614.desktop
+      - install -Dm644 flatpak/io.github.senetico.Sen614.Fusion.desktop /app/share/applications/io.github.senetico.Sen614.Fusion.desktop
       - install -Dm644 flatpak/io.github.senetico.Sen614.metainfo.xml /app/share/metainfo/io.github.senetico.Sen614.metainfo.xml
       - install -Dm644 crates/sen614-ui-kit/assets/images/app-icon.png /app/share/icons/hicolor/192x192/apps/io.github.senetico.Sen614.png
+      - install -Dm644 crates/sen614-ui-kit/assets/images/app-icon.png /app/share/icons/hicolor/192x192/apps/io.github.senetico.Sen614.Fusion.png
     sources:
       - type: dir
         path: ..

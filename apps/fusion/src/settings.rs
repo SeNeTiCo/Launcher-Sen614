@@ -40,6 +40,14 @@ pub fn game_directory() -> Result<Option<PathBuf>> {
     Ok(load()?.game_directory)
 }
 
+pub fn set_language(language: crate::i18n::Language) -> Result<FusionConfig> {
+    let mut config = load()?;
+    config.language = language;
+    config.validate()?;
+    config::save(&paths::config_path(), &config)?;
+    Ok(config)
+}
+
 pub fn set_game_directory(path: &Path) -> Result<(xmem::Game, FusionConfig)> {
     if !path.is_absolute() {
         return Err(LauncherError::Validation(

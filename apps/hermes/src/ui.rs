@@ -586,12 +586,12 @@ pub fn run() -> Result<(), String> {
         App::update,
         App::view,
     )
-    .title("Sen614")
+    .title(crate::DISPLAY_NAME)
     .theme(Theme::TokyoNight)
     .subscription(App::subscription)
     .window(iced::window::Settings {
         platform_specific: iced::window::settings::PlatformSpecific {
-            application_id: "sen614".into(),
+            application_id: "io.github.senetico.Sen614".into(),
             ..Default::default()
         },
         icon: iced::window::icon::from_file_data(sen614_ui_kit::APP_ICON, None).ok(),

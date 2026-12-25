@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 use victory_xmem_launcher::{
+    DISPLAY_NAME,
     core::{dependencies, ports},
     error::LauncherError,
     services::system,
@@ -8,7 +9,7 @@ use victory_xmem_launcher::{
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = if args.len() == 1 && args[0] == "--version" {
-        println!("Sen614 {}", env!("CARGO_PKG_VERSION"));
+        println!("{DISPLAY_NAME}");
         Ok(())
     } else if args.len() == 1 && args[0] == "--diagnose" {
         system::inspect().map(|info| {

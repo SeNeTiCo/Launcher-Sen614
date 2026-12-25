@@ -30,6 +30,7 @@ impl App {
         };
         let body: Element<'_, Message> = if page == LegalPage::About {
             column![
+                sen614_ui_kit::app_icon(72.0),
                 self.localized_text("Sen614").size(32),
                 self.localized_text("Launcher independente de código aberto")
                     .size(14).color(theme::TEXT_MUTED),

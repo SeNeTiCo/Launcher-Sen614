@@ -15,6 +15,7 @@ pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
 #[serde(default, deny_unknown_fields)]
 pub struct FusionConfig {
     pub schema_version: u32,
+    pub language: crate::i18n::Language,
     pub game_directory: Option<PathBuf>,
 }
 
@@ -22,6 +23,7 @@ impl Default for FusionConfig {
     fn default() -> Self {
         Self {
             schema_version: FUSION_CONFIG_SCHEMA_VERSION,
+            language: crate::i18n::Language::default(),
             game_directory: None,
         }
     }
@@ -124,6 +126,7 @@ mod tests {
         let path = dir.join("config.toml");
         let config = FusionConfig {
             schema_version: 1,
+            language: crate::i18n::Language::Portuguese,
             game_directory: Some(PathBuf::from("/games/gta")),
         };
         save(&path, &config).unwrap();
@@ -139,8 +142,9 @@ mod tests {
     }
 
     #[test]
-    fn older_config_without_game_directory_loads_with_none() {
+    fn older_config_without_new_fields_loads_with_defaults() {
         let config = FusionConfig::from_toml("schema_version = 1").unwrap();
         assert_eq!(config.game_directory, None);
+        assert_eq!(config.language, crate::i18n::Language::Portuguese);
     }
 }

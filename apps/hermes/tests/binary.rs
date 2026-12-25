@@ -8,7 +8,10 @@ fn version_reports_the_launcher_version_without_installing_anything() {
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("Sen614"));
+    assert_eq!(
+        stdout.trim(),
+        format!("Sen614 {} \"Hermes\"", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]

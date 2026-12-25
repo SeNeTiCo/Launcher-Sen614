@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sen614 0.9.0 "Super Saiyajin 2"
+Comment=Ports antigos e adaptados executados pelo modo Fusion
+Comment[en]=Legacy and adapted ports run through Fusion mode
+Exec=sen614-fusion
+Icon=io.github.senetico.Sen614.Fusion
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true
+StartupWMClass=io.github.senetico.Sen614.Fusion
