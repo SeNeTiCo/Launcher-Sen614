@@ -60,3 +60,6 @@ Data: 2026-12-24
 - A pasta escolhida é validada e salva automaticamente; o painel mostra a
   pasta de saves em uso, mensagens de status/erro e aceita `Enter` no campo.
 - O campo de saves continua editável como alternativa manual.
+- Adicionado modal de confirmação de cópia legal antes de validar/salvar a
+  pasta global do jogo em Configurações; ao escolher “Não”, nada é salvo e o
+  usuário pode tentar novamente.

@@ -76,6 +76,7 @@ struct FusionApp {
     game_directory: Option<PathBuf>,
     settings_open: bool,
     settings_busy: bool,
+    game_legal_confirm: bool,
     settings_status: String,
     settings_rx: Option<Receiver<Result<(String, String), String>>>,
     larp_status: Option<larp::StatusInfo>,
@@ -157,6 +158,8 @@ enum Message {
     GameInput(String),
     SaveInput(String),
     ValidateGame,
+    ConfirmGameLegal,
+    CancelGameLegal,
     SaveSaveDirectory,
     InstallXmem,
     ConfirmXmemInstall,
@@ -242,6 +245,7 @@ impl Default for FusionApp {
             game_directory,
             settings_open: false,
             settings_busy: false,
+            game_legal_confirm: false,
             settings_status: String::new(),
             settings_rx: None,
             larp_status: larp::status().ok(),
@@ -358,6 +362,13 @@ impl FusionApp {
             return match action {
                 NavAction::Back => self.update(Message::CancelLmbInstall),
                 NavAction::Confirm => self.update(Message::ConfirmLmbInstall),
+                _ => Task::none(),
+            };
+        }
+        if self.game_legal_confirm {
+            return match action {
+                NavAction::Back => self.update(Message::CancelGameLegal),
+                NavAction::Confirm => self.update(Message::ConfirmGameLegal),
                 _ => Task::none(),
             };
         }
@@ -843,6 +854,32 @@ impl FusionApp {
         }
     }
 
+    fn start_validate_game(&mut self) {
+        if self.settings_busy {
+            return;
+        }
+        let input = self.game_input.trim().to_string();
+        if input.is_empty() {
+            self.settings_status = "Informe a pasta do jogo.".into();
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.settings_rx = Some(rx);
+        self.settings_busy = true;
+        self.settings_status = "Validando pasta do jogo…".into();
+        std::thread::spawn(move || {
+            let result = crate::settings::set_game_directory(Path::new(&input))
+                .map(|(game, _)| {
+                    (
+                        format!("Pasta do jogo validada (TitleId {:08X}).", game.title_id),
+                        input.clone(),
+                    )
+                })
+                .map_err(|error| error.to_string());
+            let _ = tx.send(result);
+        });
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => {
@@ -1032,26 +1069,27 @@ impl FusionApp {
                 if self.settings_busy {
                     return Task::none();
                 }
-                let input = self.game_input.trim().to_string();
-                if input.is_empty() {
+                if self.game_input.trim().is_empty() {
                     self.settings_status = "Informe a pasta do jogo.".into();
                     return Task::none();
                 }
-                let (tx, rx) = mpsc::channel();
-                self.settings_rx = Some(rx);
-                self.settings_busy = true;
-                self.settings_status = "Validando pasta do jogo…".into();
-                std::thread::spawn(move || {
-                    let result = crate::settings::set_game_directory(Path::new(&input))
-                        .map(|(game, _)| {
-                            (
-                                format!("Pasta do jogo validada (TitleId {:08X}).", game.title_id),
-                                input.clone(),
-                            )
-                        })
-                        .map_err(|error| error.to_string());
-                    let _ = tx.send(result);
-                });
+                self.game_legal_confirm = true;
+                Task::none()
+            }
+            Message::ConfirmGameLegal => {
+                if !self.game_legal_confirm {
+                    return Task::none();
+                }
+                self.game_legal_confirm = false;
+                self.start_validate_game();
+                Task::none()
+            }
+            Message::CancelGameLegal => {
+                if self.game_legal_confirm {
+                    self.game_legal_confirm = false;
+                    self.settings_status =
+                        "Validação cancelada. Você pode tentar novamente quando quiser.".into();
+                }
                 Task::none()
             }
             Message::SaveSaveDirectory => {
@@ -1093,12 +1131,14 @@ impl FusionApp {
                     && self.lmb_confirm.is_none()
                 {
                     self.settings_open = true;
+                    self.game_legal_confirm = false;
                     self.settings_status.clear();
                 }
                 Task::none()
             }
             Message::CloseSettings => {
                 if !self.settings_busy {
+                    self.game_legal_confirm = false;
                     self.settings_open = false;
                 }
                 Task::none()
@@ -1499,6 +1539,9 @@ impl FusionApp {
         }
         if let Some((packages, tools)) = &self.lmb_confirm {
             return self.view_confirm_lmb_install(packages, tools);
+        }
+        if self.game_legal_confirm {
+            return self.view_confirm_game_legal();
         }
         if self.settings_open {
             return self.view_settings();
@@ -2831,6 +2874,41 @@ impl FusionApp {
             .into()
     }
 
+    fn view_confirm_game_legal(&self) -> Element<'_, Message> {
+        let confirm = button(text("Sim, confirmo").size(14))
+            .padding([10, 16])
+            .style(theme::purple_button)
+            .on_press(Message::ConfirmGameLegal);
+        let cancel = button(text("Não").size(14))
+            .padding([10, 14])
+            .style(theme::secondary_button)
+            .on_press(Message::CancelGameLegal);
+        let content = column![
+            text("Confirmação de cópia legal")
+                .size(22)
+                .color(theme::TEXT_PRIMARY),
+            text("Você confirma que obteve uma cópia legal do jogo e tem direito de usá-lo neste computador?")
+                .size(14)
+                .color(theme::TEXT_MUTED),
+            text("Sem essa confirmação, a pasta do jogo não será validada nem salva.")
+                .size(12)
+                .color(theme::TEXT_MUTED),
+            row![confirm, cancel].spacing(10),
+        ]
+        .spacing(12);
+        let modal = container(content)
+            .padding(24)
+            .max_width(700)
+            .style(theme::modal_card);
+        container(modal)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::app_root)
+            .into()
+    }
+
     fn view_confirm_lmb_install<'a>(
         &self,
         packages: &[String],
@@ -3236,5 +3314,36 @@ mod tests {
         assert_eq!(app.tab, Tab::Preflight);
         let _ = app.update(Message::Nav(input::NavAction::Back));
         assert_eq!(app.tab, Tab::Xmem);
+    }
+
+    #[test]
+    fn game_folder_validation_requires_legal_confirmation_and_can_retry() {
+        let mut app = FusionApp {
+            settings_open: true,
+            game_input: "/tmp/jogo-exemplo".into(),
+            ..FusionApp::default()
+        };
+        let _ = app.update(Message::ValidateGame);
+        assert!(app.game_legal_confirm);
+        assert!(!app.settings_busy);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(!app.game_legal_confirm);
+        assert!(app.settings_open);
+        assert!(!app.settings_busy);
+        assert!(app.settings_status.contains("cancelada"));
+        let _ = app.update(Message::ValidateGame);
+        assert!(app.game_legal_confirm);
+    }
+
+    #[test]
+    fn empty_game_folder_does_not_open_legal_confirmation() {
+        let mut app = FusionApp {
+            settings_open: true,
+            game_input: String::new(),
+            ..FusionApp::default()
+        };
+        let _ = app.update(Message::ValidateGame);
+        assert!(!app.game_legal_confirm);
+        assert_eq!(app.settings_status, "Informe a pasta do jogo.");
     }
 }
