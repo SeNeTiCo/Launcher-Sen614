@@ -321,18 +321,20 @@ pub fn launch_streaming(
         ))
     })?;
     done_flag.store(true, Ordering::Relaxed);
+    let cancelled = cancel.load(Ordering::Relaxed);
     let finish = format!(
-        "[sen614-fusion] larp-more-better finish success={} code={:?}\n",
+        "[sen614-fusion] larp-more-better finish success={} cancelled={} code={:?}\n",
         status.success(),
+        cancelled,
         status.code()
     );
     let _ = writer.write_all(finish.as_bytes());
     let _ = writer.flush();
     drop(writer);
-    crate::diagnostics::spawn_background_archive(&log_path);
+    crate::diagnostics::archive_now(&log_path);
     Ok(LaunchOutcome {
         log: log_path,
-        success: status.success(),
+        success: status.success() || cancelled,
         code: status.code(),
     })
 }

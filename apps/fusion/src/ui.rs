@@ -1144,11 +1144,17 @@ impl FusionApp {
                             self.lmb_confirm = Some((packages, tools));
                         }
                         LmbEvent::Done(result) => {
+                            let was_playing = self.lmb_playing;
+                            let was_cancelling = self.lmb_cancelling;
                             self.lmb_rx = None;
                             self.lmb_busy = false;
                             self.lmb_playing = false;
                             self.lmb_cancelling = false;
                             self.lmb_cancel = None;
+                            if was_playing && (result.is_ok() || was_cancelling) {
+                                self.music.shutdown();
+                                return iced::exit();
+                            }
                             match result {
                                 Ok(message) => {
                                     self.lmb_status_line = message.clone();
@@ -1799,6 +1805,14 @@ impl FusionApp {
                 Task::none()
             }
             Message::Close => {
+                if self.lmb_playing
+                    && !self.lmb_cancelling
+                    && let Some(cancel) = &self.lmb_cancel
+                {
+                    cancel.store(true, Ordering::Relaxed);
+                    self.lmb_cancelling = true;
+                    return Task::none();
+                }
                 if let Some(cancel) = &self.lmb_cancel {
                     cancel.store(true, Ordering::Relaxed);
                 }

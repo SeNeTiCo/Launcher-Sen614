@@ -407,6 +407,16 @@ pub fn spawn_background_archive(active_full_log: &Path) {
     }
 }
 
+/// Synchronously stages, compresses to `.log.xz`, and prunes old archives so
+/// the archive is guaranteed to complete before the launcher exits.
+pub fn archive_now(active_full_log: &Path) {
+    if let Ok(Some(staged)) = stage_for_archive(active_full_log) {
+        compress_and_prune(&staged, MAX_ARCHIVED_SESSIONS);
+    } else if let Some(dir) = active_full_log.parent() {
+        prune_archives(dir, MAX_ARCHIVED_SESSIONS);
+    }
+}
+
 fn read_log_tail(path: &Path) -> Result<String> {
     if path
         .file_name()
