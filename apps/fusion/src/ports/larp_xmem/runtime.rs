@@ -5,17 +5,27 @@ use std::{
 
 use sen614_core::{
     error::{LauncherError, Result},
-    services::downloads::Digest,
+    services::{downloads::Digest, host, paths, processes, storage},
 };
 use serde::{Deserialize, Serialize};
 
 use super::{
-    super::xmem::{contract::BASE_PROTON, graphics as xmem_graphics},
+    super::xmem::{contract::BASE_PROTON, graphics as xmem_graphics, proton as xmem_proton},
     contract::{BASE_XMEM, prefix_for_proton},
 };
 
 const ICD: &str = "share/vulkan/icd.d/radeon_icd.x86_64.json";
 const RADV_LIB: &str = "lib64/libvulkan_radeon.so";
+
+/// Independent Fusion shared runtime root used when Xmem is not installed.
+pub fn shared_root() -> PathBuf {
+    crate::paths::data_root().join("runtime")
+}
+
+/// Default location where PengVIn installs its patched Mesa/RADV build.
+pub fn pengvin_mesa_dir() -> PathBuf {
+    paths::host_xdg_data_home().join("PengVIn/deps/mesa-inst")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -127,17 +137,160 @@ fn xmem_follow_mesa(root: &Path) -> Result<PathBuf> {
     Ok(mesa)
 }
 
+fn save_state(root: &Path, state: &State) -> Result<()> {
+    storage::write_text(&state_path(root), &toml::to_string_pretty(state)?)
+}
+
+fn sha256_file(path: &Path) -> Result<String> {
+    let output = processes::output(host::command("/usr/bin/sha256sum").arg("--").arg(path))?;
+    let digest = output
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(digest)
+    } else {
+        Err(LauncherError::Validation(
+            "Não foi possível calcular o SHA-256 do driver RADV".into(),
+        ))
+    }
+}
+
+/// Copies a validated Mesa/RADV directory (for example from PengVIn) into an
+/// isolated SHA-256 snapshot under `root/graphics-runtime/radv/<sha256>`.
+pub fn snapshot_radv(root: &Path, source_mesa: &Path) -> Result<String> {
+    validate_mesa(source_mesa)?;
+    let hash = sha256_file(&source_mesa.join(RADV_LIB))?;
+    let target = root.join("graphics-runtime/radv").join(&hash);
+    if target.is_dir() && validate_mesa(&target).is_ok() {
+        if Digest::Sha256(hash.clone()).verify(&target.join(RADV_LIB))? {
+            return Ok(hash);
+        }
+        fs::remove_dir_all(&target).map_err(|error| LauncherError::io(&target, error))?;
+    }
+    let parent = root.join("graphics-runtime/radv");
+    fs::create_dir_all(&parent).map_err(|error| LauncherError::io(&parent, error))?;
+    let staging = parent.join(format!(".staging-radv-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(staging.join("share/vulkan/icd.d"))
+        .map_err(|error| LauncherError::io(&staging, error))?;
+    fs::create_dir_all(staging.join("lib64"))
+        .map_err(|error| LauncherError::io(&staging, error))?;
+    let outcome: Result<()> = (|| {
+        fs::copy(source_mesa.join(ICD), staging.join(ICD))
+            .map_err(|error| LauncherError::io(source_mesa.join(ICD), error))?;
+        fs::copy(source_mesa.join(RADV_LIB), staging.join(RADV_LIB))
+            .map_err(|error| LauncherError::io(source_mesa.join(RADV_LIB), error))?;
+        validate_mesa(&staging)?;
+        fs::rename(&staging, &target).map_err(|error| LauncherError::io(&target, error))?;
+        Ok(())
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    outcome?;
+    Ok(hash)
+}
+
+fn find_system_radv() -> Option<(PathBuf, PathBuf)> {
+    let icd = [
+        "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
+        "/usr/share/vulkan/icd.d/radeon_icd.json",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_file())?;
+    let lib = [
+        "/usr/lib64/libvulkan_radeon.so",
+        "/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so",
+        "/usr/lib/libvulkan_radeon.so",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_file())?;
+    Some((icd, lib))
+}
+
+fn ensure_system_radv(root: &Path) -> Result<PathBuf> {
+    let target = root.join("graphics-runtime/system-radv");
+    if validate_mesa(&target).is_ok() {
+        return Ok(target);
+    }
+    let (icd, lib) = find_system_radv().ok_or_else(|| {
+        LauncherError::Validation(
+            "Driver Vulkan RADV não encontrado no sistema (instale mesa-vulkan-drivers)".into(),
+        )
+    })?;
+    let staging = root.join(format!(
+        "graphics-runtime/.staging-sys-radv-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(staging.join("share/vulkan/icd.d"))
+        .map_err(|error| LauncherError::io(&staging, error))?;
+    fs::create_dir_all(staging.join("lib64"))
+        .map_err(|error| LauncherError::io(&staging, error))?;
+    let outcome: Result<()> = (|| {
+        fs::copy(&icd, staging.join(ICD)).map_err(|error| LauncherError::io(&icd, error))?;
+        fs::copy(&lib, staging.join(RADV_LIB)).map_err(|error| LauncherError::io(&lib, error))?;
+        validate_mesa(&staging)?;
+        if target.exists() {
+            fs::remove_dir_all(&target).map_err(|error| LauncherError::io(&target, error))?;
+        }
+        fs::rename(&staging, &target).map_err(|error| LauncherError::io(&target, error))?;
+        Ok(())
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    outcome?;
+    Ok(target)
+}
+
+/// Ensures the shared Fusion runtime (GE-Proton, RADV snapshot or system RADV,
+/// and `d3dcompiler_47.dll`) is provisioned without requiring Xmem.
+pub fn ensure_runtime(root: &Path, progress: &dyn Fn(&str), log: &Path) -> Result<()> {
+    fs::create_dir_all(root).map_err(|error| LauncherError::io(root, error))?;
+    xmem_proton::ensure(root, progress, log)?;
+    if larp_runtime(root).is_err() {
+        let pengvin_mesa = pengvin_mesa_dir();
+        if validate_mesa(&pengvin_mesa).is_ok() {
+            progress("Importando snapshot do RADV do PengVIn");
+            let hash = snapshot_radv(root, &pengvin_mesa)?;
+            let mut state = load_state(root)?;
+            state.current.radv = Some(hash);
+            save_state(root, &state)?;
+        } else {
+            progress("Preparando driver Vulkan RADV do sistema");
+            ensure_system_radv(root)?;
+        }
+    }
+    validate_runtime(root)
+}
+
 pub fn compiler(root: &Path) -> Result<PathBuf> {
-    let path = root
+    let xmem_path = root
         .join("versions")
         .join(BASE_XMEM)
         .join("deps/d3dcompiler_47.dll");
-    if !path.is_file() {
-        return Err(LauncherError::Validation(
-            "d3dcompiler_47 do runtime validado indisponível".into(),
-        ));
+    if xmem_path.is_file() {
+        return Ok(xmem_path);
     }
-    Ok(path)
+    let shared_dll = root.join("dlls/d3dcompiler_47.dll");
+    if shared_dll.is_file() {
+        return Ok(shared_dll);
+    }
+    let proton_dll = root
+        .join("runtimes")
+        .join(BASE_PROTON)
+        .join("files/lib/wine/x86_64-windows/d3dcompiler_47.dll");
+    if proton_dll.is_file() {
+        return Ok(proton_dll);
+    }
+    Err(LauncherError::Validation(
+        "d3dcompiler_47 do runtime validado indisponível".into(),
+    ))
 }
 
 pub fn larp_runtime(root: &Path) -> Result<(PathBuf, PathBuf, String)> {
@@ -150,12 +303,16 @@ pub fn larp_runtime(root: &Path) -> Result<(PathBuf, PathBuf, String)> {
     let proton_dir = root.join("runtimes").join(&state.current.proton);
     validate_proton(&proton_dir)?;
     let base_mesa = root.join("versions").join(BASE_XMEM).join("deps/mesa-inst");
+    let system_mesa = root.join("graphics-runtime/system-radv");
     let mesa = match &state.current.radv {
         Some(hash) => radv_path(root, hash)?,
         None if state.follow_radv => xmem_follow_mesa(root)?,
+        None if validate_mesa(&base_mesa).is_ok() => base_mesa,
+        None if validate_mesa(&system_mesa).is_ok() => system_mesa,
         None => {
-            validate_mesa(&base_mesa)?;
-            base_mesa
+            return Err(LauncherError::Validation(
+                "Mesa/RADV selecionado indisponível".into(),
+            ));
         }
     };
     let prefix = prefix_for_proton(&state.current.proton);
@@ -254,6 +411,29 @@ mod tests {
         )
         .unwrap();
         assert!(validate_runtime(&root).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn snapshot_radv_isolates_driver_from_external_source() {
+        let root = temporary("snapshot");
+        let external = temporary("pengvin-mesa");
+        fixture_mesa(&external);
+        fixture_proton(&root, BASE_PROTON);
+        fs::create_dir_all(root.join("dlls")).unwrap();
+        fs::write(root.join("dlls/d3dcompiler_47.dll"), b"dll").unwrap();
+
+        let hash = snapshot_radv(&root, &external).unwrap();
+        let mut state = State::default();
+        state.current.radv = Some(hash.clone());
+        save_state(&root, &state).unwrap();
+
+        // Removing the external source must not break the isolated snapshot.
+        fs::remove_dir_all(&external).unwrap();
+        let (_, mesa, _) = larp_runtime(&root).unwrap();
+        assert_eq!(mesa, root.join("graphics-runtime/radv").join(hash));
+        validate_runtime(&root).unwrap();
+
         fs::remove_dir_all(&root).unwrap();
     }
 }

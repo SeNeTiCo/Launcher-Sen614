@@ -196,6 +196,9 @@ fn stage_bounds(line: &str) -> (f32, f32) {
     if lower.contains("ge-proton") || lower.contains("proton") {
         return (0.26, 0.40);
     }
+    if lower.contains("snapshot do radv") || lower.contains("driver vulkan radv") {
+        return (0.42, 0.54);
+    }
     if lower.contains("commit aprovado") || lower.contains("novo commit") {
         return (0.40, 0.50);
     }

@@ -104,7 +104,10 @@ impl StatusInfo {
 
 pub(crate) fn xmem_context() -> Result<Option<(PathBuf, xmem::Source)>> {
     let status = xmem::status()?;
-    Ok(status.root.zip(status.source))
+    if let Some((root, source)) = status.root.zip(status.source) {
+        return Ok(Some((root, source)));
+    }
+    Ok(Some((runtime::shared_root(), xmem::Source::Fusion)))
 }
 
 pub fn status() -> Result<StatusInfo> {
@@ -317,13 +320,12 @@ fn open_log(path: &Path) -> Result<fs::File> {
 pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     let Some((xmem_root, source)) = xmem_context()? else {
         return Err(LauncherError::Validation(
-            "Instale ou adote o Xmem antes de instalar o larp-xmem".into(),
+            "Runtime do Fusion indisponível".into(),
         ));
     };
-    runtime::validate_runtime(&xmem_root)?;
     let state = contract::load_state(&xmem_root)?;
     let target = contract::release_path(&xmem_root, &state.current)?;
-    if target.exists() {
+    if target.exists() && runtime::validate_runtime(&xmem_root).is_ok() {
         validate_package(&target, &state.current.executable_sha256)?;
         return Ok(match source {
             xmem::Source::LegacyV1 => {
@@ -335,11 +337,13 @@ pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     if contract::load_configuration(&xmem_root)?
         .directory
         .is_some()
+        && runtime::validate_runtime(&xmem_root).is_ok()
     {
         return Ok("larp-xmem manual já configurado.".into());
     }
     require_idle()?;
     ensure_dependencies(authorized, progress)?;
+    fs::create_dir_all(&xmem_root).map_err(|error| LauncherError::io(&xmem_root, error))?;
     let _lock = processes::exclusive_lock(&xmem_root.join("install.lock"))?;
     let port = contract::home(&xmem_root);
     let versions = port.join("versions");
@@ -348,6 +352,7 @@ pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     for directory in [&logs, &versions] {
         fs::create_dir_all(directory).map_err(|error| LauncherError::io(directory, error))?;
     }
+    let log = logs.join("install.log");
     let free = rustix::fs::statvfs(&versions).map_err(|error| {
         LauncherError::Validation(format!("Falha ao consultar espaço: {error}"))
     })?;
@@ -356,7 +361,7 @@ pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
             "A instalação do larp-xmem requer pelo menos 1 GiB livre".into(),
         ));
     }
-    let log = logs.join("install.log");
+    runtime::ensure_runtime(&xmem_root, progress, &log)?;
     progress("Verificando o pacote Linux FULL oficial do larp-xmem");
     let archive = port.join("downloads").join(ZIP_NAME);
     downloads::fetch(ZIP_URL, &archive, &Digest::Sha256(ZIP_SHA256.into()), &log)?;

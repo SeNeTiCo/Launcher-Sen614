@@ -214,10 +214,7 @@ pub fn validate_manual(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn status() -> Result<StatusInfo> {
-    let xmem_status = xmem::status()?;
-    let xmem_root = xmem_status.root.clone();
-    let source = xmem_status.source;
-    if xmem_root.is_none() {
+    let Some((xmem_root, source)) = larp::install::xmem_context()? else {
         return Ok(StatusInfo {
             xmem_root: None,
             port_home: None,
@@ -228,7 +225,9 @@ pub fn status() -> Result<StatusInfo> {
             package: None,
             source: None,
         });
-    }
+    };
+    let xmem_root = Some(xmem_root);
+    let source = Some(source);
     let home = home();
     let config = contract::load_configuration(&home)?;
     if let Some(directory) = &config.directory
@@ -295,23 +294,22 @@ pub(crate) fn extract_package(archive: &Path, staging: &Path, log: &Path) -> Res
 pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     let Some((xmem_root, _source)) = larp::install::xmem_context()? else {
         return Err(LauncherError::Validation(
-            "Instale ou adote o Xmem antes de instalar o larp-more-better".into(),
+            "Runtime do Fusion indisponível".into(),
         ));
     };
-    larp::runtime::validate_runtime(&xmem_root)?;
     let home = home();
     let config = contract::load_configuration(&home)?;
-    if config.directory.is_some() {
+    if config.directory.is_some() && larp::runtime::validate_runtime(&xmem_root).is_ok() {
         return Ok("larp-more-better manual já configurado.".into());
     }
     let state = contract::load_state(&home)?;
     let target_version = contract::release_path(&home, &state.current)?;
     let target_package = contract::package_path(&home, &state.current)?;
-    if target_package.exists() {
+    if target_package.exists() && larp::runtime::validate_runtime(&xmem_root).is_ok() {
         validate_package(&target_package, &state.current)?;
         return Ok("larp-more-better já está instalado no Fusion.".into());
     }
-    if target_version.exists() {
+    if target_version.exists() && !target_package.exists() {
         return Err(LauncherError::Validation(
             "Instalação anterior do larp-more-better incompleta; remova a versão com problema antes de reinstalar"
                 .into(),
@@ -336,6 +334,7 @@ pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     }
     let logs = logs_dir()?;
     let install_log = logs.join("install.log");
+    larp::runtime::ensure_runtime(&xmem_root, progress, &install_log)?;
     let downloads = home.join("downloads");
     fs::create_dir_all(&downloads).map_err(|error| LauncherError::io(&downloads, error))?;
     let archive = downloads.join(ASSET_NAME);
