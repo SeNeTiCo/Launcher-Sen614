@@ -1,10 +1,14 @@
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
+    io::{BufRead, BufReader, BufWriter, Write},
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::Stdio,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use sen614_core::{
@@ -177,6 +181,13 @@ pub fn dry_run_lines() -> Result<Vec<String>> {
 }
 
 pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
+    launch_streaming(Arc::new(AtomicBool::new(false)), progress)
+}
+
+pub fn launch_streaming(
+    cancel: Arc<AtomicBool>,
+    progress: &dyn Fn(&str),
+) -> Result<LaunchOutcome> {
     let Some((xmem_root, _source)) = larp::install::xmem_context()? else {
         return Err(LauncherError::Validation(
             "Runtime do Fusion indisponível".into(),
@@ -211,15 +222,9 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
             "Biblioteca 32-bit ausente (/lib/ld-linux.so.2, exigida pelo GE-Proton). Instale no terminal: sudo dnf install glibc.i686".into(),
         ));
     }
-    let log_path = logs.join(format!(
-        "play-{}-{}.log",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-        std::process::id()
-    ));
-    let mut log_file = open_log(&log_path)?;
+    let log_path = logs.join("play.full.log");
+    crate::diagnostics::spawn_background_archive(&log_path);
+    let mut writer = BufWriter::with_capacity(64 * 1024, open_log(&log_path)?);
     let (proton, mesa, _prefix) = larp::runtime::larp_runtime(&xmem_root)?;
     let compiler = larp::runtime::compiler(&xmem_root)?;
     let diag = crate::diagnostics::LaunchDiagnostics {
@@ -236,15 +241,13 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
         skip_intro: config.skip_intro,
     };
     let header = crate::diagnostics::format_launch_header(&diag);
-    log_file
+    writer
         .write_all(header.as_bytes())
         .map_err(|error| LauncherError::io(&log_path, error))?;
-    for line in crate::diagnostics::ui_summary_lines(&diag, &log_path) {
-        progress(&line);
+    let _ = writer.flush();
+    for line in header.lines() {
+        progress(line);
     }
-    let stderr_file = log_file
-        .try_clone()
-        .map_err(|error| LauncherError::io(&log_path, error))?;
     let state_dir = home.join("state");
     let spec = build_launch_spec(LaunchParams {
         port_home: &home,
@@ -259,29 +262,74 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
         console: config.console,
         skip_intro: config.skip_intro,
     });
-    progress("Iniciando larp-more-better");
+    progress("Iniciando larp-more-better…");
+    let (read_fd, write_fd) = rustix::pipe::pipe().map_err(|error| {
+        LauncherError::Validation(format!("Falha ao criar pipe de log: {error}"))
+    })?;
+    let write_fd_err = rustix::io::dup(&write_fd).map_err(|error| {
+        LauncherError::Validation(format!("Falha ao duplicar pipe de log: {error}"))
+    })?;
     let mut command = spec.to_command(host::inside_flatpak());
     command
+        .process_group(0)
         .stdin(Stdio::null())
-        .stdout(Stdio::from(log_file))
-        .stderr(Stdio::from(stderr_file));
-    let status = command.status().map_err(|error| {
+        .stdout(Stdio::from(write_fd))
+        .stderr(Stdio::from(write_fd_err));
+    let mut child = command.spawn().map_err(|error| {
         LauncherError::Validation(format!(
             "Falha ao iniciar o larp-more-better: {error} (log: {})",
             log_path.display()
         ))
     })?;
+    let child_pid = child.id();
+    let done_flag = Arc::new(AtomicBool::new(false));
+    let done_watcher = Arc::clone(&done_flag);
+    let cancel_watcher = Arc::clone(&cancel);
+    std::thread::spawn(move || {
+        while !done_watcher.load(Ordering::Relaxed) {
+            if cancel_watcher.load(Ordering::Relaxed) {
+                if let Some(pid) = rustix::process::Pid::from_raw(child_pid as i32) {
+                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM);
+                    std::thread::sleep(Duration::from_secs(3));
+                    if !done_watcher.load(Ordering::Relaxed) {
+                        let _ =
+                            rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+                    }
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(120));
+        }
+    });
+
+    let mut reader = BufReader::new(fs::File::from(read_fd));
+    let mut raw_line = Vec::new();
+    while reader.read_until(b'\n', &mut raw_line).unwrap_or(0) > 0 {
+        let _ = writer.write_all(&raw_line);
+        let text = String::from_utf8_lossy(&raw_line);
+        let clean = crate::diagnostics::strip_ansi(&text);
+        let trimmed = clean.trim_end_matches('\n');
+        if !trimmed.is_empty() {
+            progress(trimmed);
+        }
+        raw_line.clear();
+    }
+
+    let status = child.wait().map_err(|error| {
+        LauncherError::Validation(format!(
+            "Falha ao aguardar encerramento do larp-more-better: {error}"
+        ))
+    })?;
+    done_flag.store(true, Ordering::Relaxed);
     let finish = format!(
         "[sen614-fusion] larp-more-better finish success={} code={:?}\n",
         status.success(),
         status.code()
     );
-    if let Ok(mut file) = OpenOptions::new().append(true).open(&log_path) {
-        let _ = file.write_all(finish.as_bytes());
-    }
-    for line in crate::diagnostics::extract_highlights(&log_path) {
-        progress(&line);
-    }
+    let _ = writer.write_all(finish.as_bytes());
+    let _ = writer.flush();
+    drop(writer);
+    crate::diagnostics::spawn_background_archive(&log_path);
     Ok(LaunchOutcome {
         log: log_path,
         success: status.success(),

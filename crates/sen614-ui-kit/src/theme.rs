@@ -211,6 +211,25 @@ pub fn language_picker(
     }
 }
 
+pub fn danger_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let background = match status {
+        button::Status::Hovered => Color::from_rgb(0.86, 0.24, 0.34),
+        button::Status::Pressed => Color::from_rgb(0.68, 0.16, 0.25),
+        button::Status::Disabled => Color::from_rgba(0.76, 0.20, 0.30, 0.40),
+        button::Status::Active => Color::from_rgb(0.76, 0.20, 0.30),
+    };
+    button::Style {
+        background: Some(Background::Color(background)),
+        text_color: Color::WHITE,
+        border: Border {
+            color: Color::from_rgba(1.0, 0.45, 0.55, 0.45),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
 pub fn language_menu(_theme: &Theme) -> iced::overlay::menu::Style {
     iced::overlay::menu::Style {
         background: BG_CARD.into(),
@@ -222,10 +241,6 @@ pub fn language_menu(_theme: &Theme) -> iced::overlay::menu::Style {
         text_color: TEXT_PRIMARY,
         selected_text_color: Color::WHITE,
         selected_background: Color::from_rgba(0.65, 0.35, 0.98, 0.32).into(),
-        shadow: iced::Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
-            offset: iced::Vector::new(0.0, 4.0),
-            blur_radius: 12.0,
-        },
+        shadow: Default::default(),
     }
 }

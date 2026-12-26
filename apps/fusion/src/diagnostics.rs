@@ -6,6 +6,7 @@ use std::{
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::Stdio,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use sen614_core::{
@@ -19,6 +20,8 @@ use crate::{
 };
 
 const MAX_COPY_BYTES: u64 = 256 * 1024;
+pub const MAX_ARCHIVED_SESSIONS: usize = 10;
+const XZ_MEMORY_LIMIT: &str = "128MiB";
 
 pub struct LaunchDiagnostics<'a> {
     pub port_name: &'a str,
@@ -280,40 +283,162 @@ pub fn sanitize_for_sharing(
     out
 }
 
-pub fn latest_lmb_log_sanitized(
-    game_dir: Option<&Path>,
-    save_dir: Option<&Path>,
-) -> Result<(PathBuf, String)> {
-    let dir = paths::data_root().join("logs").join(lmb::contract::PORT_ID);
-    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(&dir)
-        .map_err(|error| LauncherError::io(&dir, error))?
+/// Strips ANSI escape sequences and carriage returns from a log line.
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if ch == '\r' {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Renames an active `play.full.log` to a unique timestamped path before
+/// background `.log.xz` compression (adapted from v0.5.0 `log_copy.rs`).
+pub fn stage_for_archive(active_full_log: &Path) -> Result<Option<PathBuf>> {
+    if !active_full_log.is_file() {
+        return Ok(None);
+    }
+    let dir = active_full_log
+        .parent()
+        .ok_or_else(|| LauncherError::Validation("Caminho de log sem diretório pai".into()))?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let pid = std::process::id();
+    for seq in 0u32..1000 {
+        let candidate = dir.join(format!("play-{ts:012}-{pid}-{seq:03}.full.log"));
+        if !candidate.exists() && !candidate.with_extension("log.xz").exists() {
+            fs::rename(active_full_log, &candidate)
+                .map_err(|error| LauncherError::io(active_full_log, error))?;
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
+/// Compresses a staged `.full.log` into `.log.xz` with a 128 MiB memory limit
+/// and prunes archives beyond `max_keep` (oldest first).
+pub fn compress_and_prune(staged_log: &Path, max_keep: usize) {
+    let Some(dir) = staged_log.parent() else {
+        return;
+    };
+    let stem = staged_log
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_suffix(".full.log"));
+    if let Some(stem) = stem {
+        let compressed = dir.join(format!("{stem}.log.xz"));
+        let status = host::command("/usr/bin/xz")
+            .args([
+                "-z",
+                "-f",
+                "-T1",
+                &format!("--memlimit-compress={XZ_MEMORY_LIMIT}"),
+                "-c",
+            ])
+            .arg(staged_log)
+            .stdin(Stdio::null())
+            .stdout(
+                File::create(&compressed)
+                    .map(Stdio::from)
+                    .unwrap_or_else(|_| Stdio::null()),
+            )
+            .stderr(Stdio::null())
+            .status();
+        if status.is_ok_and(|s| s.success()) && compressed.is_file() {
+            let _ = fs::remove_file(staged_log);
+        } else {
+            let _ = fs::remove_file(&compressed);
+        }
+    }
+    prune_archives(dir, max_keep);
+}
+
+pub fn prune_archives(dir: &Path, max_keep: usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut archives: Vec<(SystemTime, PathBuf)> = entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| {
             path.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("play-") && n.ends_with(".log"))
+                .is_some_and(|n| {
+                    n.starts_with("play-") && (n.ends_with(".log.xz") || n.ends_with(".log"))
+                })
         })
         .map(|path| {
             let modified = path
                 .metadata()
                 .and_then(|m| m.modified())
-                .unwrap_or(std::time::UNIX_EPOCH);
+                .unwrap_or(UNIX_EPOCH);
             (modified, path)
         })
         .collect();
-    entries.sort_by_key(|(modified, _)| *modified);
-    let (_, latest) = entries.pop().ok_or_else(|| {
-        LauncherError::Validation(
-            "Nenhum log de execução (play-*.log) encontrado ainda.".into(),
-        )
-    })?;
-    let mut file = File::open(&latest).map_err(|error| LauncherError::io(&latest, error))?;
+    archives.sort_by_key(|(modified, _)| *modified);
+    while archives.len() > max_keep {
+        let (_, oldest) = archives.remove(0);
+        let _ = fs::remove_file(oldest);
+    }
+}
+
+pub fn spawn_background_archive(active_full_log: &Path) {
+    if let Ok(Some(staged)) = stage_for_archive(active_full_log) {
+        std::thread::spawn(move || {
+            compress_and_prune(&staged, MAX_ARCHIVED_SESSIONS);
+        });
+    }
+}
+
+fn read_log_tail(path: &Path) -> Result<String> {
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".xz"))
+    {
+        let output = host::command("/usr/bin/xz")
+            .args(["-dc", "--"])
+            .arg(path)
+            .output()
+            .map_err(|error| {
+                LauncherError::Validation(format!("Falha ao descompactar log: {error}"))
+            })?;
+        if !output.status.success() {
+            return Err(LauncherError::Validation(
+                "Não foi possível descompactar o arquivo de log (.xz).".into(),
+            ));
+        }
+        let bytes = if output.stdout.len() as u64 > MAX_COPY_BYTES {
+            let start = output.stdout.len() - MAX_COPY_BYTES as usize;
+            &output.stdout[start..]
+        } else {
+            &output.stdout[..]
+        };
+        return Ok(String::from_utf8_lossy(bytes).into_owned());
+    }
+    let mut file = File::open(path).map_err(|error| LauncherError::io(path, error))?;
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut prefix = String::new();
     if len > MAX_COPY_BYTES {
         file.seek(SeekFrom::Start(len - MAX_COPY_BYTES))
-            .map_err(|error| LauncherError::io(&latest, error))?;
+            .map_err(|error| LauncherError::io(path, error))?;
         prefix = format!(
             "[sen614-fusion] log truncado para os últimos {} KiB de {} KiB\n",
             MAX_COPY_BYTES / 1024,
@@ -322,8 +447,51 @@ pub fn latest_lmb_log_sanitized(
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
-        .map_err(|error| LauncherError::io(&latest, error))?;
-    let raw = format!("{prefix}{}", String::from_utf8_lossy(&bytes));
+        .map_err(|error| LauncherError::io(path, error))?;
+    Ok(format!("{prefix}{}", String::from_utf8_lossy(&bytes)))
+}
+
+pub fn latest_lmb_log_sanitized(
+    game_dir: Option<&Path>,
+    save_dir: Option<&Path>,
+) -> Result<(PathBuf, String)> {
+    let dir = paths::data_root().join("logs").join(lmb::contract::PORT_ID);
+    let active = dir.join("play.full.log");
+    let latest = if active.is_file() {
+        active
+    } else {
+        let mut entries: Vec<(SystemTime, PathBuf)> = fs::read_dir(&dir)
+            .map_err(|error| LauncherError::io(&dir, error))?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| {
+                        n.starts_with("play-")
+                            && (n.ends_with(".log") || n.ends_with(".log.xz"))
+                    })
+            })
+            .map(|path| {
+                let modified = path
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(UNIX_EPOCH);
+                (modified, path)
+            })
+            .collect();
+        entries.sort_by_key(|(modified, _)| *modified);
+        entries
+            .pop()
+            .map(|(_, path)| path)
+            .ok_or_else(|| {
+                LauncherError::Validation(
+                    "Nenhum log de execução (play.full.log / play-*.log.xz) encontrado ainda."
+                        .into(),
+                )
+            })?
+    };
+    let raw = strip_ansi(&read_log_tail(&latest)?);
     let sanitized = sanitize_for_sharing(&raw, game_dir, save_dir);
     Ok((latest, sanitized))
 }

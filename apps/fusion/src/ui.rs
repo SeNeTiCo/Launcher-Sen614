@@ -4,7 +4,11 @@ mod devtools;
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
+    },
     time::Duration,
 };
 
@@ -24,6 +28,7 @@ use crate::{
 };
 
 const MAX_LOG_LINES: usize = 200;
+const MAX_TERMINAL_LINES: usize = 400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -112,6 +117,12 @@ struct FusionApp {
     lmb_rx: Option<Receiver<LmbEvent>>,
     lmb_confirm: Option<(Vec<String>, Vec<String>)>,
     lmb_confirm_play: bool,
+    lmb_playing: bool,
+    lmb_cancelling: bool,
+    lmb_cancel: Option<Arc<AtomicBool>>,
+    lmb_terminal_lines: VecDeque<String>,
+    lmb_terminal_text: String,
+    lmb_terminal_dirty: bool,
     picker_busy: bool,
     picker_rx: Option<Receiver<PickerEvent>>,
     manager: ManagerState,
@@ -143,6 +154,7 @@ enum LarpEvent {
 }
 
 enum LmbEvent {
+    Playing,
     Line(String),
     NeedConfirm {
         packages: Vec<String>,
@@ -215,6 +227,7 @@ enum Message {
     ConfirmLmbInstall,
     CancelLmbInstall,
     PlayLmb,
+    StopLmbGame,
     UpdateLmb,
     RollbackLmb,
     CopyLmbLog,
@@ -306,6 +319,12 @@ impl Default for FusionApp {
             lmb_rx: None,
             lmb_confirm: None,
             lmb_confirm_play: false,
+            lmb_playing: false,
+            lmb_cancelling: false,
+            lmb_cancel: None,
+            lmb_terminal_lines: VecDeque::new(),
+            lmb_terminal_text: String::new(),
+            lmb_terminal_dirty: false,
             picker_busy: false,
             picker_rx: None,
             manager: ManagerState::default(),
@@ -1090,14 +1109,34 @@ impl FusionApp {
                 }
                 for event in lmb_events {
                     match event {
+                        LmbEvent::Playing => {
+                            self.lmb_playing = true;
+                            self.lmb_cancelling = false;
+                            self.lmb_terminal_lines.clear();
+                            self.lmb_terminal_text.clear();
+                            self.lmb_terminal_dirty = false;
+                        }
                         LmbEvent::Line(line) => {
-                            self.lmb_status_line = line.clone();
-                            self.lmb_progress.advance_from_line(&line);
-                            self.push_lmb_log(line);
+                            if self.lmb_playing {
+                                for part in line.lines() {
+                                    if self.lmb_terminal_lines.len() >= MAX_TERMINAL_LINES {
+                                        self.lmb_terminal_lines.pop_front();
+                                    }
+                                    self.lmb_terminal_lines
+                                        .push_back(part.chars().take(400).collect());
+                                }
+                                self.lmb_terminal_dirty = true;
+                            } else {
+                                self.lmb_status_line = line.clone();
+                                self.lmb_progress.advance_from_line(&line);
+                                self.push_lmb_log(line);
+                            }
                         }
                         LmbEvent::NeedConfirm { packages, tools } => {
                             self.lmb_rx = None;
                             self.lmb_busy = false;
+                            self.lmb_playing = false;
+                            self.lmb_cancel = None;
                             self.lmb_status_line =
                                 "Autorize a instalação dos pacotes necessários.".into();
                             self.lmb_progress
@@ -1107,6 +1146,9 @@ impl FusionApp {
                         LmbEvent::Done(result) => {
                             self.lmb_rx = None;
                             self.lmb_busy = false;
+                            self.lmb_playing = false;
+                            self.lmb_cancelling = false;
+                            self.lmb_cancel = None;
                             match result {
                                 Ok(message) => {
                                     self.lmb_status_line = message.clone();
@@ -1124,6 +1166,15 @@ impl FusionApp {
                             self.refresh_lmb();
                         }
                     }
+                }
+                if self.lmb_playing && self.window_focused && self.lmb_terminal_dirty {
+                    self.lmb_terminal_text = self
+                        .lmb_terminal_lines
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    self.lmb_terminal_dirty = false;
                 }
                 let picker_result = self.picker_rx.as_ref().and_then(|rx| rx.try_recv().ok());
                 if let Some(event) = picker_result {
@@ -1674,6 +1725,13 @@ impl FusionApp {
                 self.start_lmb_play(false);
                 Task::none()
             }
+            Message::StopLmbGame => {
+                if let Some(cancel) = &self.lmb_cancel {
+                    cancel.store(true, Ordering::Relaxed);
+                    self.lmb_cancelling = true;
+                }
+                Task::none()
+            }
             Message::UpdateLmb => {
                 self.start_lmb_task(
                     "Verificando atualizações do larp-more-better…",
@@ -1741,6 +1799,9 @@ impl FusionApp {
                 Task::none()
             }
             Message::Close => {
+                if let Some(cancel) = &self.lmb_cancel {
+                    cancel.store(true, Ordering::Relaxed);
+                }
                 self.music.shutdown();
                 iced::exit()
             }
@@ -1765,6 +1826,9 @@ impl FusionApp {
     }
 
     fn view(&self) -> Element<'_, Message> {
+        if self.lmb_playing {
+            return self.view_lmb_terminal();
+        }
         if let Some((packages, tools)) = &self.xmem_confirm {
             return self.view_confirm_xmem_install(packages, tools);
         }
@@ -1851,6 +1915,9 @@ impl FusionApp {
     }
 
     fn start_lmb_play(&mut self, authorized: bool) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.lmb_cancel = Some(Arc::clone(&cancel));
+        self.lmb_cancelling = false;
         self.start_lmb_task(
             if authorized {
                 "Instalando dependências e iniciando larp-more-better…"
@@ -1881,15 +1948,24 @@ impl FusionApp {
                     let _ = tx.send(LmbEvent::Done(Err(error.to_string())));
                     return;
                 }
-                let result = match lmb::launch(report) {
+                let _ = tx.send(LmbEvent::Playing);
+                let result = match lmb::launch_streaming(cancel, report) {
                     Ok(outcome) if outcome.success => Ok(format!(
-                        "larp-more-better terminou (sucesso=true). Log: {}",
-                        outcome.log.display()
+                        "larp-more-better terminou (sucesso=true). Log compactado em {}.",
+                        outcome
+                            .log
+                            .parent()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| outcome.log.display().to_string())
                     )),
                     Ok(outcome) => Err(format!(
-                        "larp-more-better terminou com erro (código {:?}). Log: {}",
+                        "larp-more-better terminou com erro (código {:?}). Log em {}.",
                         outcome.code,
-                        outcome.log.display()
+                        outcome
+                            .log
+                            .parent()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| outcome.log.display().to_string())
                     )),
                     Err(error) => Err(error.to_string()),
                 };
@@ -3426,6 +3502,77 @@ impl FusionApp {
             .padding(16)
             .width(Length::Fixed(620.0))
             .style(theme::card)
+            .into()
+    }
+
+    fn view_lmb_terminal(&self) -> Element<'_, Message> {
+        let close_game = button(self.localized_label(
+            "stop",
+            if self.lmb_cancelling {
+                "Fechando jogo…"
+            } else {
+                "Fechar jogo"
+            },
+            14,
+        ))
+        .padding([10, 18])
+        .style(theme::danger_button);
+        let close_game = if self.lmb_cancelling {
+            close_game
+        } else {
+            close_game.on_press(Message::StopLmbGame)
+        };
+
+        let copy_log = button(self.localized_label("copy", "Copiar log", 14))
+            .padding([10, 18])
+            .style(theme::purple_button)
+            .on_press(Message::CopyLmbLog);
+
+        let mut header = row![close_game, copy_log]
+            .spacing(12)
+            .align_y(Alignment::Center);
+        if self.lmb_status_line.starts_with("Log sanitizado copiado") {
+            header = header.push(
+                self.localized_text(&self.lmb_status_line)
+                    .size(12)
+                    .color(theme::ACCENT_LIME),
+            );
+        }
+
+        let body: Element<'_, Message> = if !self.window_focused {
+            container(text(""))
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .into()
+        } else {
+            let content = if self.lmb_terminal_text.is_empty() {
+                "Aguardando saída do jogo…"
+            } else {
+                &self.lmb_terminal_text
+            };
+            container(
+                scrollable(
+                    text(content)
+                        .font(Font::MONOSPACE)
+                        .size(12)
+                        .color(theme::TEXT_PRIMARY),
+                )
+                .anchor_bottom()
+                .height(Length::Fill)
+                .width(Length::Fill),
+            )
+            .padding(14)
+            .height(Length::Fill)
+            .width(Length::Fill)
+            .style(theme::terminal_box)
+            .into()
+        };
+
+        container(column![header, body].spacing(12).height(Length::Fill))
+            .padding(16)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::app_root)
             .into()
     }
 
