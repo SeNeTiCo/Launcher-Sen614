@@ -248,22 +248,26 @@ fn ensure_system_radv(root: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// Ensures the shared Fusion runtime (GE-Proton, RADV snapshot or system RADV,
-/// and `d3dcompiler_47.dll`) is provisioned without requiring Xmem.
+/// Ensures the shared Fusion runtime (GE-Proton, system RADV or PengVIn RADV
+/// snapshot, and `d3dcompiler_47.dll`) is provisioned without requiring Xmem.
 pub fn ensure_runtime(root: &Path, progress: &dyn Fn(&str), log: &Path) -> Result<()> {
     fs::create_dir_all(root).map_err(|error| LauncherError::io(root, error))?;
     xmem_proton::ensure(root, progress, log)?;
     if larp_runtime(root).is_err() {
-        let pengvin_mesa = pengvin_mesa_dir();
-        if validate_mesa(&pengvin_mesa).is_ok() {
-            progress("Importando snapshot do RADV do PengVIn");
-            let hash = snapshot_radv(root, &pengvin_mesa)?;
-            let mut state = load_state(root)?;
-            state.current.radv = Some(hash);
-            save_state(root, &state)?;
-        } else {
+        if find_system_radv().is_some() {
             progress("Preparando driver Vulkan RADV do sistema");
             ensure_system_radv(root)?;
+        } else {
+            let pengvin_mesa = pengvin_mesa_dir();
+            if validate_mesa(&pengvin_mesa).is_ok() {
+                progress("Importando snapshot do RADV do PengVIn");
+                let hash = snapshot_radv(root, &pengvin_mesa)?;
+                let mut state = load_state(root)?;
+                state.current.radv = Some(hash);
+                save_state(root, &state)?;
+            } else {
+                ensure_system_radv(root)?;
+            }
         }
     }
     validate_runtime(root)
