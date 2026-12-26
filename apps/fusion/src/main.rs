@@ -6,6 +6,9 @@ fn main() -> ExitCode {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     let no_music = args.iter().any(|arg| arg == "--no-music");
     args.retain(|arg| arg != "--no-music");
+    if cfg!(feature = "devtools") {
+        args.retain(|arg| arg != "--devtools");
+    }
     if args.len() == 1 && args[0] == "--version" {
         println!("{DISPLAY_NAME}");
         return ExitCode::SUCCESS;

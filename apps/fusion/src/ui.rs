@@ -1,3 +1,6 @@
+#[cfg(feature = "devtools")]
+mod devtools;
+
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -928,6 +931,15 @@ impl FusionApp {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        #[cfg(feature = "devtools")]
+        devtools::message(&message, self);
+        let task = self.handle_message(message);
+        #[cfg(feature = "devtools")]
+        devtools::message_done(self);
+        task
+    }
+
+    fn handle_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => {
                 self.xmem_progress.tick();
@@ -1661,6 +1673,8 @@ impl FusionApp {
         if self.transition.is_active() {
             subscriptions.push(transition::tick_subscription().map(|_| Message::AnimTick));
         }
+        #[cfg(feature = "devtools")]
+        subscriptions.push(devtools::subscription());
         Subscription::batch(subscriptions)
     }
 
@@ -3712,10 +3726,12 @@ pub fn run_without_music() -> Result<(), String> {
 }
 
 fn run_with_music(play_music: bool) -> Result<(), String> {
+    #[cfg(feature = "devtools")]
+    devtools::init();
     sen614_ui_kit::desktop::ensure_local_integration();
     let _config = crate::settings::load()
         .map_err(|error| format!("Falha ao carregar configuração do Fusion: {error}"))?;
-    iced::application(
+    let result = iced::application(
         move || {
             let mut app = FusionApp::with_music(play_music);
             if play_music {
@@ -3740,7 +3756,10 @@ fn run_with_music(play_music: bool) -> Result<(), String> {
     .exit_on_close_request(false)
     .window_size((900, 760))
     .run()
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string());
+    #[cfg(feature = "devtools")]
+    devtools::finish();
+    result
 }
 
 #[cfg(test)]
