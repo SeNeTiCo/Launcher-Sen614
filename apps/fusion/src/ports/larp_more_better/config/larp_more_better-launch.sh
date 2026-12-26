@@ -91,6 +91,11 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
         for dll in d3d12.dll d3d12core.dll; do
             install -m 644 "/proton/lib/wine/vkd3d-proton/x86_64-windows/$dll" "$sys/$dll"
         done
+        for dll in libvkd3d-1.dll libvkd3d-shader-1.dll libvkd3d-utils-1.dll; do
+            if [[ -f "/proton/lib/vkd3d/x86_64-windows/$dll" ]]; then
+                install -m 644 "/proton/lib/vkd3d/x86_64-windows/$dll" "$sys/$dll"
+            fi
+        done
         install -m 644 /d3dcompiler_47.dll "$sys/d3dcompiler_47.dll"
         for exe in larp.exe larp-znver5.exe; do
             /proton/bin/wine reg add "HKCU\Software\Wine\AppDefaults\$exe" /v Version /t REG_SZ /d win11 /f
