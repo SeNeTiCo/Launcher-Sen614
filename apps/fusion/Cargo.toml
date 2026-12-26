@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 sen614-core.workspace = true
+sen614-manager.workspace = true
 sen614-ui-kit.workspace = true
 iced.workspace = true
 rustix.workspace = true

@@ -40,6 +40,14 @@ impl App {
             .padding([8, 14])
             .style(theme::secondary_button)
             .on_press(Message::OpenUpdates);
+        let manager_btn = button(self.localized_text("Gerenciador").size(12))
+            .padding([8, 14])
+            .style(theme::secondary_button);
+        let manager_btn = if self.busy.is_none() {
+            manager_btn.on_press(Message::OpenManager)
+        } else {
+            manager_btn
+        };
         let experimental = button(self.localized_text("Ports experimentais").size(12))
             .padding([8, 14])
             .style(theme::secondary_button);
@@ -73,6 +81,8 @@ impl App {
                 Space::new().width(Length::Fill),
                 updates,
                 Space::new().width(8),
+                manager_btn,
+                Space::new().width(8),
                 licenses,
                 Space::new().width(8),
                 experimental,
@@ -103,6 +113,10 @@ impl App {
         }
         if self.updates_open {
             return self.view_updates();
+        }
+        if self.manager.open {
+            let english = self.config.language == crate::i18n::Language::English;
+            return sen614_manager::ui::view_manager(&self.manager, english).map(Message::Manager);
         }
         if self.fusion_prompt_open {
             return self.view_fusion_prompt();

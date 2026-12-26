@@ -15,6 +15,7 @@ use crate::{
 };
 use iced::{Subscription, Task, Theme};
 use legal::{LegalLink, LegalPage};
+use sen614_manager::ui::{ConfirmDialog, ManagerMessage, ManagerState};
 use sen614_ui_kit::{icons, input, music, progress, transition};
 use std::{
     collections::VecDeque,
@@ -67,8 +68,17 @@ enum Message {
     CheckUpdates,
     InstallUpdate,
     RestartUpdate,
+    OpenManager,
+    Manager(ManagerMessage),
     CopyLog,
     Close,
+}
+
+#[derive(Debug)]
+enum ManagerEvent {
+    Inventory(sen614_manager::inventory::Inventory),
+    Picker(Result<Option<std::path::PathBuf>, String>),
+    ActionDone(Result<String, String>),
 }
 
 #[derive(Debug)]
@@ -109,6 +119,8 @@ pub struct App {
     window_focused: bool,
     available_update: Option<UpdateInfo>,
     update_installed: bool,
+    manager: ManagerState,
+    manager_rx: Option<Receiver<ManagerEvent>>,
 }
 
 fn store() -> ConfigStore {
@@ -145,6 +157,8 @@ impl Default for App {
             window_focused: true,
             available_update: None,
             update_installed: false,
+            manager: ManagerState::default(),
+            manager_rx: None,
         };
         if app
             .port_status
@@ -314,6 +328,52 @@ impl App {
         match message {
             Message::Tick => {
                 self.progress.tick();
+                let mut manager_events = Vec::new();
+                if let Some(rx) = &self.manager_rx {
+                    while let Ok(ev) = rx.try_recv() {
+                        manager_events.push(ev);
+                    }
+                }
+                for ev in manager_events {
+                    match ev {
+                        ManagerEvent::Inventory(inv) => {
+                            self.manager_rx = None;
+                            self.manager.busy = false;
+                            self.manager.inventory = Some(inv);
+                        }
+                        ManagerEvent::Picker(result) => {
+                            self.manager_rx = None;
+                            self.manager.busy = false;
+                            match result {
+                                Ok(Some(path)) => {
+                                    self.manager.set_prompt_path(path.display().to_string());
+                                }
+                                Ok(None) => {}
+                                Err(err) => self.manager.set_prompt_error(err),
+                            }
+                        }
+                        ManagerEvent::ActionDone(result) => {
+                            self.manager_rx = None;
+                            self.manager.busy = false;
+                            match result {
+                                Ok(msg) => {
+                                    self.manager.status = msg;
+                                    self.manager.close_data_prompt();
+                                    self.refresh_status();
+                                    self.refresh_plan();
+                                    self.start_manager_refresh();
+                                }
+                                Err(err) => {
+                                    if self.manager.data_prompt.is_some() {
+                                        self.manager.set_prompt_error(err);
+                                    } else {
+                                        self.manager.status = format!("Erro: {err}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let events: Vec<_> = self
                     .rx
                     .as_ref()
@@ -467,6 +527,16 @@ impl App {
             Message::CloseUpdates => {
                 self.updates_open = false;
             }
+            Message::OpenManager => {
+                if self.busy.is_none() && self.confirm_packages.is_none() {
+                    self.manager.open = true;
+                    self.manager.status.clear();
+                    self.start_manager_refresh();
+                }
+            }
+            Message::Manager(msg) => {
+                self.handle_manager_message(msg);
+            }
             Message::OpenFusionPrompt => {
                 if self.busy.is_none()
                     && self.confirm_packages.is_none()
@@ -553,8 +623,155 @@ impl App {
         }
         Task::none()
     }
+    fn start_manager_refresh(&mut self) {
+        if self.manager.busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.manager_rx = Some(rx);
+        self.manager.busy = true;
+        std::thread::spawn(move || {
+            let inv = sen614_manager::inventory::load_inventory();
+            let _ = tx.send(ManagerEvent::Inventory(inv));
+        });
+    }
+
+    fn start_manager_action<F>(&mut self, job: F)
+    where
+        F: FnOnce() -> Result<String, String> + Send + 'static,
+    {
+        if self.manager.busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.manager_rx = Some(rx);
+        self.manager.busy = true;
+        std::thread::spawn(move || {
+            let _ = tx.send(ManagerEvent::ActionDone(job()));
+        });
+    }
+
+    fn handle_manager_message(&mut self, msg: ManagerMessage) {
+        match msg {
+            ManagerMessage::Close => {
+                if !self.manager.busy {
+                    self.manager.open = false;
+                    self.manager.close_data_prompt();
+                    self.manager.take_confirm();
+                }
+            }
+            ManagerMessage::Refresh => self.start_manager_refresh(),
+            ManagerMessage::OpenDataPrompt(app) => {
+                let current = sen614_manager::config::effective_root(app)
+                    .display()
+                    .to_string();
+                self.manager.open_data_prompt(app, current);
+            }
+            ManagerMessage::DataPromptInput(text) => self.manager.set_prompt_path(text),
+            ManagerMessage::BrowseDataDir => {
+                if self.manager.busy {
+                    return;
+                }
+                let start = self
+                    .manager
+                    .data_prompt
+                    .as_ref()
+                    .map(|p| std::path::PathBuf::from(p.input.trim()))
+                    .filter(|p| p.is_dir());
+                let (tx, rx) = mpsc::channel();
+                self.manager_rx = Some(rx);
+                self.manager.busy = true;
+                std::thread::spawn(move || {
+                    let result = sen614_core::services::folder_picker::pick_folder(
+                        "Escolher pasta de dados",
+                        start.as_deref(),
+                    )
+                    .map_err(|e| e.to_string());
+                    let _ = tx.send(ManagerEvent::Picker(result));
+                });
+            }
+            ManagerMessage::ConfirmDataPrompt => {
+                let Some(prompt) = self.manager.data_prompt.clone() else {
+                    return;
+                };
+                let trimmed = prompt.input.trim().to_string();
+                if trimmed.is_empty() {
+                    self.manager
+                        .set_prompt_error("Informe o caminho completo da pasta de dados.");
+                    return;
+                }
+                self.start_manager_action(move || {
+                    let path = std::path::PathBuf::from(&trimmed);
+                    let root = sen614_manager::config::set_data_directory(prompt.app, Some(&path))
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!(
+                        "Pasta de dados alterada para {}",
+                        root.display()
+                    ))
+                });
+            }
+            ManagerMessage::ResetDataDir => {
+                let Some(prompt) = self.manager.data_prompt.clone() else {
+                    return;
+                };
+                self.start_manager_action(move || {
+                    let root = sen614_manager::config::set_data_directory(prompt.app, None)
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!(
+                        "Pasta de dados restaurada para {}",
+                        root.display()
+                    ))
+                });
+            }
+            ManagerMessage::CancelDataPrompt => self.manager.close_data_prompt(),
+            ManagerMessage::RequestRemove(app, item_id) => {
+                let label = self
+                    .manager
+                    .inventory
+                    .as_ref()
+                    .and_then(|inv| inv.find_item(app, &item_id))
+                    .map(|item| item.label_pt.to_string())
+                    .unwrap_or_else(|| item_id.clone());
+                self.manager.request_remove(app, item_id, label);
+            }
+            ManagerMessage::RequestEmptyTrash(app) => {
+                let count = self
+                    .manager
+                    .inventory
+                    .as_ref()
+                    .map(|inv| match app {
+                        sen614_manager::config::AppKind::Hermes => inv.hermes.trash.len(),
+                        sen614_manager::config::AppKind::Fusion => inv.fusion.trash.len(),
+                    })
+                    .unwrap_or(0);
+                self.manager.request_empty_trash(app, count);
+            }
+            ManagerMessage::CancelConfirm => {
+                self.manager.take_confirm();
+            }
+            ManagerMessage::ConfirmAction => {
+                let Some(confirm) = self.manager.take_confirm() else {
+                    return;
+                };
+                match confirm {
+                    ConfirmDialog::Remove { app, item_id, .. } => {
+                        self.start_manager_action(move || {
+                            sen614_manager::inventory::trash_item(app, &item_id)
+                                .map_err(|e| e.to_string())
+                        });
+                    }
+                    ConfirmDialog::EmptyTrash { app, .. } => {
+                        self.start_manager_action(move || {
+                            sen614_manager::inventory::empty_trash(app).map_err(|e| e.to_string())
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     fn subscription(&self) -> Subscription<Message> {
-        let interval = if self.busy.is_some() {
+        let interval = if self.busy.is_some() || self.manager.busy {
             Duration::from_millis(150)
         } else {
             Duration::from_secs(2)

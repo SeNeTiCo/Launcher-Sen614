@@ -9,6 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
+use sen614_manager::ui::{ConfirmDialog, ManagerMessage, ManagerState};
 use sen614_ui_kit::{cover, icons, input, music, progress, theme, transition};
 
 use crate::{
@@ -107,6 +108,14 @@ struct FusionApp {
     lmb_confirm: Option<(Vec<String>, Vec<String>)>,
     picker_busy: bool,
     picker_rx: Option<Receiver<PickerEvent>>,
+    manager: ManagerState,
+    manager_rx: Option<Receiver<ManagerEvent>>,
+}
+
+enum ManagerEvent {
+    Inventory(sen614_manager::inventory::Inventory),
+    Picker(Result<Option<PathBuf>, String>),
+    ActionDone(Result<String, String>),
 }
 
 enum XmemEvent {
@@ -203,6 +212,8 @@ enum Message {
     ToggleMusic,
     OpenSettings,
     CloseSettings,
+    OpenManager,
+    Manager(ManagerMessage),
     Close,
 }
 
@@ -282,6 +293,8 @@ impl Default for FusionApp {
             lmb_confirm: None,
             picker_busy: false,
             picker_rx: None,
+            manager: ManagerState::default(),
+            manager_rx: None,
         };
         app.refresh_larp();
         app.refresh_lmb();
@@ -1082,6 +1095,56 @@ impl FusionApp {
                     self.picker_busy = false;
                     let _ = self.handle_picker_result(event.target, event.result);
                 }
+                let mut manager_events = Vec::new();
+                if let Some(rx) = &self.manager_rx {
+                    while let Ok(ev) = rx.try_recv() {
+                        manager_events.push(ev);
+                    }
+                }
+                for ev in manager_events {
+                    match ev {
+                        ManagerEvent::Inventory(inv) => {
+                            self.manager_rx = None;
+                            self.manager.busy = false;
+                            self.manager.inventory = Some(inv);
+                        }
+                        ManagerEvent::Picker(result) => {
+                            self.manager_rx = None;
+                            self.manager.busy = false;
+                            match result {
+                                Ok(Some(path)) => {
+                                    self.manager.set_prompt_path(path.display().to_string());
+                                }
+                                Ok(None) => {}
+                                Err(err) => self.manager.set_prompt_error(err),
+                            }
+                        }
+                        ManagerEvent::ActionDone(result) => {
+                            self.manager_rx = None;
+                            self.manager.busy = false;
+                            match result {
+                                Ok(msg) => {
+                                    self.manager.status = msg;
+                                    self.manager.close_data_prompt();
+                                    if let Ok(cfg) = crate::settings::load() {
+                                        crate::settings::apply_runtime_paths(&cfg);
+                                    }
+                                    self.refresh_xmem();
+                                    self.refresh_larp();
+                                    self.refresh_lmb();
+                                    self.start_manager_refresh();
+                                }
+                                Err(err) => {
+                                    if self.manager.data_prompt.is_some() {
+                                        self.manager.set_prompt_error(err);
+                                    } else {
+                                        self.manager.status = format!("Erro: {err}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Task::none()
             }
             Message::AnimTick => Task::none(),
@@ -1192,6 +1255,18 @@ impl FusionApp {
                     self.game_legal_confirm = false;
                     self.settings_open = false;
                 }
+                Task::none()
+            }
+            Message::OpenManager => {
+                if !self.xmem_busy && !self.larp_busy && !self.lmb_busy {
+                    self.manager.open = true;
+                    self.manager.status.clear();
+                    self.start_manager_refresh();
+                }
+                Task::none()
+            }
+            Message::Manager(msg) => {
+                self.handle_manager_message(msg);
                 Task::none()
             }
             Message::InstallXmem => {
@@ -1611,6 +1686,10 @@ impl FusionApp {
         if self.settings_open {
             return self.view_settings();
         }
+        if self.manager.open {
+            let english = self.language == crate::i18n::Language::English;
+            return sen614_manager::ui::view_manager(&self.manager, english).map(Message::Manager);
+        }
         let controls = self.view_top_bar();
         let content: Element<'_, Message> = match self.tab {
             Tab::Preflight => self.view_preflight_page(),
@@ -1627,6 +1706,153 @@ impl FusionApp {
         .height(Length::Fill)
         .style(theme::app_root)
         .into()
+    }
+
+    fn start_manager_refresh(&mut self) {
+        if self.manager.busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.manager_rx = Some(rx);
+        self.manager.busy = true;
+        std::thread::spawn(move || {
+            let inv = sen614_manager::inventory::load_inventory();
+            let _ = tx.send(ManagerEvent::Inventory(inv));
+        });
+    }
+
+    fn start_manager_action<F>(&mut self, job: F)
+    where
+        F: FnOnce() -> Result<String, String> + Send + 'static,
+    {
+        if self.manager.busy {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.manager_rx = Some(rx);
+        self.manager.busy = true;
+        std::thread::spawn(move || {
+            let _ = tx.send(ManagerEvent::ActionDone(job()));
+        });
+    }
+
+    fn handle_manager_message(&mut self, msg: ManagerMessage) {
+        match msg {
+            ManagerMessage::Close => {
+                if !self.manager.busy {
+                    self.manager.open = false;
+                    self.manager.close_data_prompt();
+                    self.manager.take_confirm();
+                }
+            }
+            ManagerMessage::Refresh => self.start_manager_refresh(),
+            ManagerMessage::OpenDataPrompt(app) => {
+                let current = sen614_manager::config::effective_root(app)
+                    .display()
+                    .to_string();
+                self.manager.open_data_prompt(app, current);
+            }
+            ManagerMessage::DataPromptInput(text) => self.manager.set_prompt_path(text),
+            ManagerMessage::BrowseDataDir => {
+                if self.manager.busy {
+                    return;
+                }
+                let start = self
+                    .manager
+                    .data_prompt
+                    .as_ref()
+                    .map(|p| PathBuf::from(p.input.trim()))
+                    .filter(|p| p.is_dir());
+                let (tx, rx) = mpsc::channel();
+                self.manager_rx = Some(rx);
+                self.manager.busy = true;
+                std::thread::spawn(move || {
+                    let result = crate::folder_picker::pick_folder(
+                        "Escolher pasta de dados",
+                        start.as_deref(),
+                    )
+                    .map_err(|e| e.to_string());
+                    let _ = tx.send(ManagerEvent::Picker(result));
+                });
+            }
+            ManagerMessage::ConfirmDataPrompt => {
+                let Some(prompt) = self.manager.data_prompt.clone() else {
+                    return;
+                };
+                let trimmed = prompt.input.trim().to_string();
+                if trimmed.is_empty() {
+                    self.manager
+                        .set_prompt_error("Informe o caminho completo da pasta de dados.");
+                    return;
+                }
+                self.start_manager_action(move || {
+                    let path = PathBuf::from(&trimmed);
+                    let root = sen614_manager::config::set_data_directory(prompt.app, Some(&path))
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!(
+                        "Pasta de dados alterada para {}",
+                        root.display()
+                    ))
+                });
+            }
+            ManagerMessage::ResetDataDir => {
+                let Some(prompt) = self.manager.data_prompt.clone() else {
+                    return;
+                };
+                self.start_manager_action(move || {
+                    let root = sen614_manager::config::set_data_directory(prompt.app, None)
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!(
+                        "Pasta de dados restaurada para {}",
+                        root.display()
+                    ))
+                });
+            }
+            ManagerMessage::CancelDataPrompt => self.manager.close_data_prompt(),
+            ManagerMessage::RequestRemove(app, item_id) => {
+                let label = self
+                    .manager
+                    .inventory
+                    .as_ref()
+                    .and_then(|inv| inv.find_item(app, &item_id))
+                    .map(|item| item.label_pt.to_string())
+                    .unwrap_or_else(|| item_id.clone());
+                self.manager.request_remove(app, item_id, label);
+            }
+            ManagerMessage::RequestEmptyTrash(app) => {
+                let count = self
+                    .manager
+                    .inventory
+                    .as_ref()
+                    .map(|inv| match app {
+                        sen614_manager::config::AppKind::Hermes => inv.hermes.trash.len(),
+                        sen614_manager::config::AppKind::Fusion => inv.fusion.trash.len(),
+                    })
+                    .unwrap_or(0);
+                self.manager.request_empty_trash(app, count);
+            }
+            ManagerMessage::CancelConfirm => {
+                self.manager.take_confirm();
+            }
+            ManagerMessage::ConfirmAction => {
+                let Some(confirm) = self.manager.take_confirm() else {
+                    return;
+                };
+                match confirm {
+                    ConfirmDialog::Remove { app, item_id, .. } => {
+                        self.start_manager_action(move || {
+                            sen614_manager::inventory::trash_item(app, &item_id)
+                                .map_err(|e| e.to_string())
+                        });
+                    }
+                    ConfirmDialog::EmptyTrash { app, .. } => {
+                        self.start_manager_action(move || {
+                            sen614_manager::inventory::empty_trash(app).map_err(|e| e.to_string())
+                        });
+                    }
+                }
+            }
+        }
     }
 
     fn view_top_bar(&self) -> Element<'_, Message> {
@@ -1668,6 +1894,10 @@ impl FusionApp {
             .padding([8, 14])
             .style(theme::secondary_button)
             .on_press(Message::OpenSettings);
+        let manager_btn = button(self.localized_text("Gerenciador").size(12))
+            .padding([8, 14])
+            .style(theme::secondary_button)
+            .on_press(Message::OpenManager);
         let close = button(self.localized_text("Fechar").size(12))
             .padding([8, 14])
             .style(theme::secondary_button)
@@ -1690,12 +1920,14 @@ impl FusionApp {
             Space::new().width(Length::Fill),
             language_menu,
             Space::new().width(8),
+            manager_btn,
+            Space::new().width(8),
             settings,
             Space::new().width(8),
             close,
         ]
         .align_y(Alignment::Center)
-        .width(Length::Fixed(360.0));
+        .width(Length::Fixed(460.0));
         container(
             row![
                 left,
