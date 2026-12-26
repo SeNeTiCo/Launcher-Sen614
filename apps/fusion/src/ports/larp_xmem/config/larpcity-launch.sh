@@ -14,8 +14,20 @@ console=${9:-}
 [[ -f "$game/game_scarlett_master.exe" ]]
 [[ -x "$proton/bin/wine" ]]
 [[ -c /dev/dri/renderD128 ]] || { echo 'Dispositivo de renderização AMD indisponível' >&2; exit 1; }
-[[ -n "${DISPLAY:-}" && -f "${XAUTHORITY:-}" ]] ||
-    { echo 'A sessão gráfica X11/XWayland não está disponível' >&2; exit 1; }
+
+display_binds=()
+if [[ -n "${WAYLAND_DISPLAY:-}" && -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY}" ]]; then
+    display_binds=(--ro-bind "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY}" "/state/run/${WAYLAND_DISPLAY}"
+                   --setenv WAYLAND_DISPLAY "$WAYLAND_DISPLAY")
+elif [[ -n "${DISPLAY:-}" && -f "${XAUTHORITY:-}" ]]; then
+    display_binds=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix
+                   --ro-bind "$XAUTHORITY" /auth
+                   --setenv DISPLAY "$DISPLAY"
+                   --setenv XAUTHORITY /auth)
+else
+    echo 'Nenhuma sessão gráfica Wayland ou X11 disponível' >&2
+    exit 1
+fi
 
 mkdir -p "$state"/{home,cache,data,logs,run}
 mkdir -p "$saves"
@@ -62,11 +74,9 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
     --proc /proc --dev /dev --tmpfs /tmp \
     --dev-bind /dev/dri/renderD128 /dev/dri/renderD128 \
-    --ro-bind /tmp/.X11-unix /tmp/.X11-unix --ro-bind "$XAUTHORITY" /auth \
     --ro-bind "$game" /game --ro-bind "$proton" /proton \
     --ro-bind "$package" /port --ro-bind "$compiler" /d3dcompiler_47.dll \
-    --bind "$state" /state --bind "$saves" /saves --ro-bind "$mesa" /xmem-mesa --setenv VK_DRIVER_FILES /state/radv.json "${audio[@]}" "${controller[@]}" \
-    --setenv DISPLAY "$DISPLAY" --setenv XAUTHORITY /auth \
+    --bind "$state" /state --bind "$saves" /saves --ro-bind "$mesa" /xmem-mesa --setenv VK_DRIVER_FILES /state/radv.json "${display_binds[@]}" "${audio[@]}" "${controller[@]}" \
     --setenv HOME /state/home --setenv PATH /usr/bin:/bin \
     --setenv XDG_CONFIG_HOME /state/home/.config --setenv XDG_DATA_HOME /state/home/.local/share \
     --setenv XDG_CACHE_HOME /state/cache --setenv XDG_RUNTIME_DIR /state/run \
