@@ -19,7 +19,23 @@ esac
 [[ -f "$game/game_scarlett_master.exe" ]]
 [[ -x "$proton/bin/wine" ]]
 [[ -f "$package/bin/larp.exe" ]]
-[[ -c /dev/dri/renderD128 ]] || { echo 'Dispositivo de renderização AMD indisponível' >&2; exit 1; }
+
+shopt -s nullglob
+gpu_binds=()
+for dev in /dev/dri/renderD*; do
+    if [[ -c "$dev" ]]; then
+        gpu_binds+=(--dev-bind "$dev" "$dev")
+    fi
+done
+if [[ ${#gpu_binds[@]} -eq 0 ]]; then
+    echo 'Nenhum dispositivo de renderização GPU (/dev/dri/renderD*) disponível' >&2
+    exit 1
+fi
+for dev in /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-modeset /dev/nvidia-uvm /dev/nvidia-uvm-tools; do
+    if [[ -c "$dev" ]]; then
+        gpu_binds+=(--dev-bind "$dev" "$dev")
+    fi
+done
 
 display_binds=()
 if [[ -n "${WAYLAND_DISPLAY:-}" && -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY}" ]]; then
@@ -54,13 +70,19 @@ if [[ "$(basename -- "$saves")" == "0009000000000001" ]]; then
     save_binds=(--bind "$state/data" /saves
                 --bind "$saves" "/saves/$save_title/saves/0009000000000001")
 fi
-python3 -I - "$mesa" "$state/radv.json" <<'PYTHON'
+vulkan_binds=()
+if [[ "$mesa" == "system-vulkan" ]]; then
+    printf 'Modo Vulkan do sistema (experimental): usando ICD instalado no host (NVIDIA proprietário ou NVK)\n'
+else
+    python3 -I - "$mesa" "$state/radv.json" <<'PYTHON'
 import json, pathlib, sys
 source = pathlib.Path(sys.argv[1]) / "share/vulkan/icd.d/radeon_icd.x86_64.json"
 config = json.loads(source.read_text())
 config["ICD"]["library_path"] = "/xmem-mesa/lib64/libvulkan_radeon.so"
 pathlib.Path(sys.argv[2]).write_text(json.dumps(config))
 PYTHON
+    vulkan_binds=(--ro-bind "$mesa" /xmem-mesa --setenv VK_DRIVER_FILES /state/radv.json)
+fi
 
 audio=()
 if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native" ]]; then
@@ -91,10 +113,10 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
     --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /sys /sys \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
     --proc /proc --dev /dev --tmpfs /tmp \
-    --dev-bind /dev/dri/renderD128 /dev/dri/renderD128 \
+    "${gpu_binds[@]}" \
     --ro-bind "$game" /game --ro-bind "$proton" /proton \
     --ro-bind "$package" /port --ro-bind "$compiler" /d3dcompiler_47.dll \
-    --bind "$state" /state "${save_binds[@]}" --ro-bind "$mesa" /xmem-mesa --setenv VK_DRIVER_FILES /state/radv.json "${display_binds[@]}" "${audio[@]}" "${controller[@]}" \
+    --bind "$state" /state "${save_binds[@]}" "${vulkan_binds[@]}" "${display_binds[@]}" "${audio[@]}" "${controller[@]}" \
     --setenv HOME /state/home --setenv PATH /usr/bin:/bin \
     --setenv XDG_CONFIG_HOME /state/home/.config --setenv XDG_DATA_HOME /state/home/.local/share \
     --setenv XDG_CACHE_HOME /state/cache --setenv XDG_RUNTIME_DIR /state/run \

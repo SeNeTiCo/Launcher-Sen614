@@ -19,6 +19,8 @@ use super::{
 
 const ICD: &str = "share/vulkan/icd.d/radeon_icd.x86_64.json";
 const RADV_LIB: &str = "lib64/libvulkan_radeon.so";
+pub const SYSTEM_VULKAN_SENTINEL: &str = "system-vulkan";
+const SYSTEM_VULKAN_MARKER: &str = "graphics-runtime/system-vulkan";
 const D3DCOMPILER_PKG_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/10.0.22621.755/microsoft.windows.sdk.cpp.10.0.22621.755.nupkg";
 const D3DCOMPILER_PKG_SHA256: &str =
     "c3d1ddffcbde4a02eafc21281b95f47fc92940ddda67cbb67e3c7ae18b3136bc";
@@ -34,6 +36,36 @@ pub fn shared_root() -> PathBuf {
 /// Default location where PengVIn installs its patched Mesa/RADV build.
 pub fn pengvin_mesa_dir() -> PathBuf {
     paths::host_xdg_data_home().join("PengVIn/deps/mesa-inst")
+}
+
+fn has_pci_gpu_vendor(vendor_hex: &str) -> bool {
+    let Ok(entries) = fs::read_dir("/sys/bus/pci/devices") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Ok(vendor) = fs::read_to_string(dir.join("vendor")) else {
+            continue;
+        };
+        if !vendor.trim().eq_ignore_ascii_case(vendor_hex) {
+            continue;
+        }
+        let Ok(class) = fs::read_to_string(dir.join("class")) else {
+            continue;
+        };
+        if class.trim().starts_with("0x03") {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn has_amd_gpu() -> bool {
+    has_pci_gpu_vendor("0x1002")
+}
+
+pub fn has_nvidia_gpu() -> bool {
+    has_pci_gpu_vendor("0x10de")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,7 +367,17 @@ pub fn ensure_runtime(root: &Path, progress: &dyn Fn(&str), log: &Path) -> Resul
     ensure_d3dcompiler(root, progress, log)?;
     let state = load_state(root)?;
     let pengvin_mesa = pengvin_mesa_dir();
-    if state.current.radv.is_none() && validate_mesa(&pengvin_mesa).is_ok() {
+    if !has_amd_gpu() && has_nvidia_gpu() {
+        progress(
+            "GPU NVIDIA detectada (modo experimental): usando driver Vulkan do sistema (NVIDIA proprietário ou NVK)",
+        );
+        let marker = root.join(SYSTEM_VULKAN_MARKER);
+        if let Some(parent) = marker.parent() {
+            fs::create_dir_all(parent).map_err(|error| LauncherError::io(parent, error))?;
+        }
+        fs::write(&marker, "nvidia-system-vulkan\n")
+            .map_err(|error| LauncherError::io(&marker, error))?;
+    } else if state.current.radv.is_none() && validate_mesa(&pengvin_mesa).is_ok() {
         progress("Importando snapshot do RADV modificado do PengVIn");
         let hash = snapshot_radv(root, &pengvin_mesa)?;
         let mut updated = state;
@@ -383,11 +425,13 @@ pub fn larp_runtime(root: &Path) -> Result<(PathBuf, PathBuf, String)> {
     validate_proton(&proton_dir)?;
     let base_mesa = root.join("versions").join(BASE_XMEM).join("deps/mesa-inst");
     let system_mesa = root.join("graphics-runtime/system-radv");
+    let system_vulkan_marker = root.join(SYSTEM_VULKAN_MARKER);
     let mesa = match &state.current.radv {
         Some(hash) => radv_path(root, hash)?,
         None if state.follow_radv => xmem_follow_mesa(root)?,
         None if validate_mesa(&base_mesa).is_ok() => base_mesa,
         None if validate_mesa(&system_mesa).is_ok() => system_mesa,
+        None if system_vulkan_marker.is_file() => PathBuf::from(SYSTEM_VULKAN_SENTINEL),
         None => {
             return Err(LauncherError::Validation(
                 "Mesa/RADV selecionado indisponível".into(),

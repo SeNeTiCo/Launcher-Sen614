@@ -157,8 +157,14 @@ pub trait Probe {
     fn has_command(&self, command: &str) -> Result<bool>;
     fn pkg_config_version(&self, package: &str) -> Result<Option<String>>;
     fn amd_gpu(&self) -> Result<bool>;
+    fn nvidia_gpu(&self) -> Result<bool> {
+        Ok(false)
+    }
     fn render_device(&self) -> Result<bool>;
     fn vulkan_radv_ok(&self) -> Result<bool>;
+    fn vulkan_nvidia_ok(&self) -> Result<bool> {
+        Ok(false)
+    }
     fn systemd_user_ok(&self) -> Result<bool>;
     fn free_bytes(&self) -> Result<u64>;
     fn missing_packages(&self, family: DistroFamily, packages: &[String]) -> Result<Vec<String>>;
@@ -279,17 +285,31 @@ pub fn analyze(probe: &dyn Probe) -> Result<Report> {
     });
 
     let amd_gpu = probe.amd_gpu()?;
+    let nvidia_gpu = !amd_gpu && probe.nvidia_gpu()?;
     checks.push(Check {
-        label: "GPU AMD".into(),
-        ok: amd_gpu,
+        label: if nvidia_gpu {
+            "GPU NVIDIA (experimental)".into()
+        } else {
+            "GPU AMD".into()
+        },
+        ok: amd_gpu || nvidia_gpu,
         detail: if amd_gpu {
             "GPU AMD detectada".into()
+        } else if nvidia_gpu {
+            "GPU NVIDIA detectada — modo experimental (não testado; usa driver NVIDIA proprietário ou NVK do sistema)"
+                .into()
         } else {
-            "GPU AMD não encontrada; os ports antigos exigem AMD/RADV".into()
+            "GPU AMD não encontrada; suporte principal é AMD/RADV (NVIDIA experimental)".into()
         },
     });
-    if !amd_gpu {
-        unsupported.push("GPU AMD não encontrada; os ports antigos exigem AMD/RADV".into());
+    if nvidia_gpu {
+        warnings.push(
+            "GPU NVIDIA em modo experimental (não testado). Recomenda-se driver proprietário NVIDIA ou NVK atualizado."
+                .into(),
+        );
+    } else if !amd_gpu {
+        unsupported
+            .push("GPU AMD não encontrada; suporte principal é AMD/RADV (NVIDIA experimental)".into());
     }
 
     let render_device = probe.render_device()?;
@@ -297,18 +317,31 @@ pub fn analyze(probe: &dyn Probe) -> Result<Report> {
         label: "Dispositivo de renderização".into(),
         ok: render_device,
         detail: if render_device {
-            "/dev/dri/renderD128 disponível".into()
+            "/dev/dri/renderD* disponível".into()
         } else {
-            "/dev/dri/renderD128 indisponível no host".into()
+            "Nenhum /dev/dri/renderD* disponível no host".into()
         },
     });
 
-    let vulkan_ok = probe.vulkan_radv_ok()?;
+    let vulkan_ok = if nvidia_gpu {
+        probe.vulkan_nvidia_ok()?
+    } else {
+        probe.vulkan_radv_ok()?
+    };
     checks.push(Check {
-        label: "Vulkan/RADV".into(),
+        label: if nvidia_gpu {
+            "Vulkan (NVIDIA / NVK)".into()
+        } else {
+            "Vulkan/RADV".into()
+        },
         ok: vulkan_ok,
-        detail: if vulkan_ok {
+        detail: if vulkan_ok && nvidia_gpu {
+            "Driver Vulkan NVIDIA ou NVK detectado no sistema".into()
+        } else if vulkan_ok {
             "vulkaninfo detectou RADV".into()
+        } else if nvidia_gpu {
+            "Nenhum driver Vulkan NVIDIA/NVK detectado (instale o driver proprietário NVIDIA ou Mesa NVK)"
+                .into()
         } else {
             "Vulkan RADV não detectado (vulkaninfo --summary)".into()
         },
@@ -548,11 +581,45 @@ impl Probe for SystemProbe {
         Ok(status.success())
     }
 
+    fn nvidia_gpu(&self) -> Result<bool> {
+        let script = r#"
+            for d in /sys/bus/pci/devices/*; do
+                [ -r "$d/vendor" ] || continue
+                [ "$(cat "$d/vendor")" = "0x10de" ] || continue
+                case "$(cat "$d/class" 2>/dev/null)" in
+                    0x03*) exit 0 ;;
+                esac
+            done
+            exit 1
+        "#;
+        let mut command = host::command("/usr/bin/sh");
+        command.args(["-c", script]);
+        let status = command.status().map_err(|error| {
+            LauncherError::Validation(format!("Falha ao consultar GPU NVIDIA: {error}"))
+        })?;
+        Ok(status.success())
+    }
+
     fn render_device(&self) -> Result<bool> {
-        let mut command = host::command("/usr/bin/test");
-        command.args(["-e", "/dev/dri/renderD128"]);
+        let mut command = host::command("/usr/bin/sh");
+        command.args([
+            "-c",
+            "for d in /dev/dri/renderD*; do [ -c \"$d\" ] && exit 0; done; exit 1",
+        ]);
         let status = command.status().map_err(|error| {
             LauncherError::Validation(format!("Falha ao consultar /dev/dri: {error}"))
+        })?;
+        Ok(status.success())
+    }
+
+    fn vulkan_nvidia_ok(&self) -> Result<bool> {
+        let mut command = host::command("/usr/bin/sh");
+        command.args([
+            "-c",
+            "[ -f /usr/share/vulkan/icd.d/nvidia_icd.json ] || [ -f /usr/share/vulkan/icd.d/nouveau_icd.x86_64.json ] || [ -f /etc/vulkan/icd.d/nvidia_icd.json ]",
+        ]);
+        let status = command.status().map_err(|error| {
+            LauncherError::Validation(format!("Falha ao consultar ICD Vulkan NVIDIA/NVK: {error}"))
         })?;
         Ok(status.success())
     }

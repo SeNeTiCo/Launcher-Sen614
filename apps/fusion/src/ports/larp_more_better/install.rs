@@ -55,12 +55,26 @@ pub const LMB_PACKAGE_KEYS: &[&str] = &[
     "larpcity_runtime",
 ];
 
+pub const LMB_PACKAGE_KEYS_NO_RADV: &[&str] = &[
+    "base",
+    "curl",
+    "archive",
+    "python",
+    "vulkan",
+    "larpcity_runtime",
+];
+
 pub struct LmbDependencies;
 
 impl DependencyProvider for LmbDependencies {
     fn dependencies(&self) -> PortDependencies {
+        let packages = if !larp::runtime::has_amd_gpu() && larp::runtime::has_nvidia_gpu() {
+            LMB_PACKAGE_KEYS_NO_RADV
+        } else {
+            LMB_PACKAGE_KEYS
+        };
         PortDependencies {
-            packages: LMB_PACKAGE_KEYS,
+            packages,
             tools: &[],
         }
     }
