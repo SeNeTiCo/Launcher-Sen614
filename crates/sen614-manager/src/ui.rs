@@ -326,7 +326,12 @@ fn view_data_prompt<'a>(
     } else {
         "Escolha uma pasta dentro da sua pasta pessoal ou em um disco externo montado (/run/media, /media ou /mnt)."
     };
-    let input = text_input("/caminho/para/pasta", &prompt.input)
+    let placeholder = if english {
+        "/path/to/folder"
+    } else {
+        "/caminho/para/pasta"
+    };
+    let input = text_input(placeholder, &prompt.input)
         .padding(10)
         .on_input(ManagerMessage::DataPromptInput);
     let browse = {

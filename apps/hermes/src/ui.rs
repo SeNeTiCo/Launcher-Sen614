@@ -367,7 +367,13 @@ impl App {
                                     if self.manager.data_prompt.is_some() {
                                         self.manager.set_prompt_error(err);
                                     } else {
-                                        self.manager.status = format!("Erro: {err}");
+                                        let prefix =
+                                            if self.config.language == crate::i18n::Language::English {
+                                                "Error"
+                                            } else {
+                                                "Erro"
+                                            };
+                                        self.manager.status = format!("{prefix}: {err}");
                                     }
                                 }
                             }
@@ -652,6 +658,7 @@ impl App {
     }
 
     fn handle_manager_message(&mut self, msg: ManagerMessage) {
+        let english = self.config.language == crate::i18n::Language::English;
         match msg {
             ManagerMessage::Close => {
                 if !self.manager.busy {
@@ -678,12 +685,17 @@ impl App {
                     .as_ref()
                     .map(|p| std::path::PathBuf::from(p.input.trim()))
                     .filter(|p| p.is_dir());
+                let title = if english {
+                    "Choose data folder"
+                } else {
+                    "Escolher pasta de dados"
+                };
                 let (tx, rx) = mpsc::channel();
                 self.manager_rx = Some(rx);
                 self.manager.busy = true;
                 std::thread::spawn(move || {
                     let result = sen614_core::services::folder_picker::pick_folder(
-                        "Escolher pasta de dados",
+                        title,
                         start.as_deref(),
                     )
                     .map_err(|e| e.to_string());
@@ -696,18 +708,22 @@ impl App {
                 };
                 let trimmed = prompt.input.trim().to_string();
                 if trimmed.is_empty() {
-                    self.manager
-                        .set_prompt_error("Informe o caminho completo da pasta de dados.");
+                    self.manager.set_prompt_error(if english {
+                        "Enter the full path to the data folder."
+                    } else {
+                        "Informe o caminho completo da pasta de dados."
+                    });
                     return;
                 }
                 self.start_manager_action(move || {
                     let path = std::path::PathBuf::from(&trimmed);
                     let root = sen614_manager::config::set_data_directory(prompt.app, Some(&path))
                         .map_err(|e| e.to_string())?;
-                    Ok(format!(
-                        "Pasta de dados alterada para {}",
-                        root.display()
-                    ))
+                    Ok(if english {
+                        format!("Data folder changed to {}", root.display())
+                    } else {
+                        format!("Pasta de dados alterada para {}", root.display())
+                    })
                 });
             }
             ManagerMessage::ResetDataDir => {
@@ -717,10 +733,11 @@ impl App {
                 self.start_manager_action(move || {
                     let root = sen614_manager::config::set_data_directory(prompt.app, None)
                         .map_err(|e| e.to_string())?;
-                    Ok(format!(
-                        "Pasta de dados restaurada para {}",
-                        root.display()
-                    ))
+                    Ok(if english {
+                        format!("Data folder reset to {}", root.display())
+                    } else {
+                        format!("Pasta de dados restaurada para {}", root.display())
+                    })
                 });
             }
             ManagerMessage::CancelDataPrompt => self.manager.close_data_prompt(),
@@ -730,7 +747,13 @@ impl App {
                     .inventory
                     .as_ref()
                     .and_then(|inv| inv.find_item(app, &item_id))
-                    .map(|item| item.label_pt.to_string())
+                    .map(|item| {
+                        if english {
+                            item.label_en.to_string()
+                        } else {
+                            item.label_pt.to_string()
+                        }
+                    })
                     .unwrap_or_else(|| item_id.clone());
                 self.manager.request_remove(app, item_id, label);
             }
@@ -756,13 +779,14 @@ impl App {
                 match confirm {
                     ConfirmDialog::Remove { app, item_id, .. } => {
                         self.start_manager_action(move || {
-                            sen614_manager::inventory::trash_item(app, &item_id)
+                            sen614_manager::inventory::trash_item(app, &item_id, english)
                                 .map_err(|e| e.to_string())
                         });
                     }
                     ConfirmDialog::EmptyTrash { app, .. } => {
                         self.start_manager_action(move || {
-                            sen614_manager::inventory::empty_trash(app).map_err(|e| e.to_string())
+                            sen614_manager::inventory::empty_trash(app, english)
+                                .map_err(|e| e.to_string())
                         });
                     }
                 }

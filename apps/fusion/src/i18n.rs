@@ -127,6 +127,7 @@ fn capture<'a>(text: &'a str, parts: &[&str]) -> Option<Vec<&'a str>> {
 const TRANSLATIONS: &[(&str, &str)] = &[
     ("Compatibilidade", "Compatibility"),
     ("Configurações", "Settings"),
+    ("Gerenciador", "Manager"),
     ("Fechar", "Close"),
     ("Voltar", "Back"),
     ("Verificando…", "Checking…"),

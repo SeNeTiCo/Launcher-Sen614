@@ -120,6 +120,7 @@ fn capture<'a>(text: &'a str, parts: &[&str]) -> Option<Vec<&'a str>> {
 
 const TRANSLATIONS: &[(&str, &str)] = &[
     ("Atualizações", "Updates"),
+    ("Gerenciador", "Manager"),
     ("Versão atual: {}", "Current version: {}"),
     ("Atualizar automaticamente", "Update automatically"),
     (

@@ -256,22 +256,28 @@ fn prepare_trash(root: &Path) -> Result<PathBuf> {
     Ok(dir)
 }
 
-pub fn trash_item(app: AppKind, item_id: &str) -> Result<String> {
+pub fn trash_item(app: AppKind, item_id: &str, english: bool) -> Result<String> {
     if active_xmem_session() {
-        return Err(LauncherError::Validation(
-            "Há uma sessão ativa; encerre o jogo antes de remover ports.".into(),
-        ));
+        return Err(LauncherError::Validation(if english {
+            "A game session is active; close the game before removing ports.".into()
+        } else {
+            "Há uma sessão ativa; encerre o jogo antes de remover ports.".into()
+        }));
     }
     let inventory = load_inventory();
     let Some(target) = inventory.find_item(app, item_id) else {
-        return Err(LauncherError::Validation(
-            "Item gerenciado não encontrado.".into(),
-        ));
+        return Err(LauncherError::Validation(if english {
+            "Managed item not found.".into()
+        } else {
+            "Item gerenciado não encontrado.".into()
+        }));
     };
     if !target.present || !target.path.exists() {
-        return Err(LauncherError::Validation(
-            "Este item já não existe no disco.".into(),
-        ));
+        return Err(LauncherError::Validation(if english {
+            "This item no longer exists on disk.".into()
+        } else {
+            "Este item já não existe no disco.".into()
+        }));
     }
     let root = effective_root(app);
     let trash = prepare_trash(&root)?;
@@ -281,23 +287,37 @@ pub fn trash_item(app: AppKind, item_id: &str) -> Result<String> {
         .as_secs();
     let dest = trash.join(format!("{}-{ts}", target.id));
     fs::rename(&target.path, &dest).map_err(|e| LauncherError::io(&target.path, e))?;
-    Ok(format!(
-        "{} movido para {}/.trash e poderá ser restaurado até esvaziar a lixeira. Saves e a pasta do jogo não são apagados.",
-        target.label_pt,
-        root.display()
-    ))
+    if english {
+        Ok(format!(
+            "{} moved to {}/.trash and can be restored until the trash is emptied. Saves and the game folder are not deleted.",
+            target.label_en,
+            root.display()
+        ))
+    } else {
+        Ok(format!(
+            "{} movido para {}/.trash e poderá ser restaurado até esvaziar a lixeira. Saves e a pasta do jogo não são apagados.",
+            target.label_pt,
+            root.display()
+        ))
+    }
 }
 
-pub fn empty_trash(app: AppKind) -> Result<String> {
+pub fn empty_trash(app: AppKind, english: bool) -> Result<String> {
     if active_xmem_session() {
-        return Err(LauncherError::Validation(
-            "Há uma sessão ativa; encerre o jogo antes de esvaziar a lixeira.".into(),
-        ));
+        return Err(LauncherError::Validation(if english {
+            "A game session is active; close the game before emptying the trash.".into()
+        } else {
+            "Há uma sessão ativa; encerre o jogo antes de esvaziar a lixeira.".into()
+        }));
     }
     let root = effective_root(app);
     let dir = trash_dir(&root);
     if !dir.is_dir() {
-        return Ok("A lixeira já está vazia.".into());
+        return Ok(if english {
+            "Trash is already empty.".into()
+        } else {
+            "A lixeira já está vazia.".into()
+        });
     }
     let mut removed = 0usize;
     for entry in fs::read_dir(&dir)
@@ -313,5 +333,9 @@ pub fn empty_trash(app: AppKind) -> Result<String> {
         }
         removed += 1;
     }
-    Ok(format!("Lixeira esvaziada ({removed} item(ns) removido(s))."))
+    if english {
+        Ok(format!("Trash emptied ({removed} item(s) removed)."))
+    } else {
+        Ok(format!("Lixeira esvaziada ({removed} item(ns) removido(s))."))
+    }
 }
