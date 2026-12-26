@@ -284,34 +284,38 @@ impl App {
             .padding([8, 12])
             .style(theme::secondary_button)
             .on_press(Message::CopyLog);
-        let log_box = container(
-            column![
-                row![
-                    self.localized_text(if self.busy.is_some() {
-                        "Trabalhando…"
-                    } else {
-                        "Log"
-                    })
-                    .size(13)
-                    .color(theme::TEXT_PRIMARY),
-                    Space::new().width(Length::Fill),
-                    copy_log,
-                ]
-                .align_y(Alignment::Center),
-                scrollable(
-                    text(log_text)
-                        .font(Font::MONOSPACE)
-                        .size(12)
-                        .color(theme::TEXT_PRIMARY),
-                )
-                .height(Length::Fixed(220.0))
-                .width(Length::Fill),
+        let mut log_col = column![
+            row![
+                self.localized_text(if self.busy.is_some() {
+                    "Trabalhando…"
+                } else {
+                    "Log"
+                })
+                .size(13)
+                .color(theme::TEXT_PRIMARY),
+                Space::new().width(Length::Fill),
+                copy_log,
             ]
-            .spacing(8),
-        )
-        .padding(14)
-        .width(Length::Fixed(620.0))
-        .style(theme::terminal_box);
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8);
+        if self.progress.is_visible() {
+            log_col = log_col.push(self.progress.view(self.translate(self.progress.label())));
+        }
+        log_col = log_col.push(
+            scrollable(
+                text(log_text)
+                    .font(Font::MONOSPACE)
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            )
+            .height(Length::Fixed(220.0))
+            .width(Length::Fill),
+        );
+        let log_box = container(log_col)
+            .padding(14)
+            .width(Length::Fixed(620.0))
+            .style(theme::terminal_box);
 
         let mut center = column![cover]
             .spacing(10)

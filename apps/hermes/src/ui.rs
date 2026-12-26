@@ -15,7 +15,7 @@ use crate::{
 };
 use iced::{Subscription, Task, Theme};
 use legal::{LegalLink, LegalPage};
-use sen614_ui_kit::{icons, input, music, transition};
+use sen614_ui_kit::{icons, input, music, progress, transition};
 use std::{
     collections::VecDeque,
     sync::mpsc::{self, Receiver},
@@ -95,6 +95,7 @@ pub struct App {
     config: LauncherConfig,
     status: String,
     logs: VecDeque<String>,
+    progress: progress::InstallProgress,
     busy: Option<Action>,
     rx: Option<Receiver<Event>>,
     confirm_packages: Option<PendingInstall>,
@@ -129,6 +130,7 @@ impl Default for App {
             config,
             status: String::new(),
             logs: VecDeque::new(),
+            progress: progress::InstallProgress::default(),
             busy: None,
             rx: None,
             confirm_packages: None,
@@ -178,6 +180,7 @@ impl App {
             self.show_log = false;
             self.logs.clear();
             self.status.clear();
+            self.progress.reset();
             self.refresh_status();
             self.refresh_plan();
         }
@@ -309,6 +312,7 @@ impl App {
     fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => {
+                self.progress.tick();
                 let events: Vec<_> = self
                     .rx
                     .as_ref()
@@ -320,6 +324,7 @@ impl App {
                     match event {
                         Event::Line(line) => {
                             self.status = line.chars().take(240).collect();
+                            self.progress.advance_from_line(&line);
                             self.line(&line);
                         }
                         Event::ConfirmPackages(packages, tools, after) => {
@@ -330,10 +335,12 @@ impl App {
                                 after,
                             });
                             self.status = "Autorize a instalação do que falta.".into();
+                            self.progress.pause_for_confirm(self.status.clone());
                         }
                         Event::UpdateAvailable(info) => {
                             self.busy = None;
                             self.status = format!("Atualização disponível: {}", info.version);
+                            self.progress.reset();
                             self.line(&self.status.clone());
                             self.available_update = Some(info.clone());
                             self.config.last_update_check = Some(updater::now_epoch());
@@ -350,6 +357,14 @@ impl App {
                             }
                             let succeeded = result.is_ok();
                             self.status = result.unwrap_or_else(|e| format!("Erro: {e}"));
+                            if matches!(
+                                action,
+                                Some(Action::Install | Action::Dependencies | Action::UpdateInstall)
+                            ) {
+                                self.progress.finish(succeeded, self.status.clone());
+                            } else {
+                                self.progress.reset();
+                            }
                             if !succeeded {
                                 self.show_log = true;
                             }
@@ -434,6 +449,7 @@ impl App {
             Message::CancelInstall => {
                 if self.busy.is_none() {
                     self.confirm_packages = None;
+                    self.progress.reset();
                     self.status = "Instalação cancelada.".into();
                 }
             }

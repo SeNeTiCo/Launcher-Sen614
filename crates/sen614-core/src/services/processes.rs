@@ -37,6 +37,8 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
                 "UM_LAUNCHER_PID",
                 "LSFGVK_PROFILE",
                 "LSFG_PROCESS",
+                "SSH_ASKPASS",
+                "SSH_ASKPASS_REQUIRE",
             ]
             .contains(&k.as_ref())
         {

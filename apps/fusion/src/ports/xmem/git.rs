@@ -12,6 +12,9 @@ fn git_env() -> Vec<(&'static str, String)> {
         ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
         ("GIT_CONFIG_SYSTEM", "/dev/null".into()),
         ("GIT_TERMINAL_PROMPT", "0".into()),
+        ("GIT_ASKPASS", String::new()),
+        ("SSH_ASKPASS", String::new()),
+        ("SSH_ASKPASS_REQUIRE", "never".into()),
     ]
 }
 
@@ -24,6 +27,10 @@ fn git(dir: &Path) -> Command {
             "-c",
             "core.fsmonitor=false",
             "-c",
+            "core.askPass=",
+            "-c",
+            "credential.helper=",
+            "-c",
             "protocol.ext.allow=never",
             "-c",
             "http.lowSpeedLimit=1024",
@@ -33,6 +40,31 @@ fn git(dir: &Path) -> Command {
         ])
         .arg(dir);
     command
+}
+
+fn read_log_tail(log: &Path) -> String {
+    let Ok(bytes) = fs::read(log) else {
+        return String::new();
+    };
+    let start = bytes.len().saturating_sub(4096);
+    String::from_utf8_lossy(&bytes[start..]).into_owned()
+}
+
+fn is_unavailable_source_log(log_tail: &str) -> bool {
+    let lower = log_tail.to_ascii_lowercase();
+    [
+        "dmca takedown",
+        "repository unavailable",
+        "repository not found",
+        "returned error: 403",
+        "returned error: 404",
+        "returned error: 410",
+        "could not read username",
+        "terminal prompts disabled",
+        "authentication failed",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 fn valid_commit(commit: &str) -> bool {
@@ -97,7 +129,15 @@ fn synchronize(dir: &Path, origin: &str, commit: &str, log: &Path) -> Result<()>
             return Ok(());
         }
     }
-    processes::run(git(dir).args(["fetch", "--depth=1", "origin", commit]), log)?;
+    if let Err(error) = processes::run(git(dir).args(["fetch", "--depth=1", "origin", commit]), log)
+    {
+        if is_unavailable_source_log(&read_log_tail(log)) {
+            return Err(LauncherError::Validation(
+                "O arquivo deste port não está mais disponível no servidor de origem.".into(),
+            ));
+        }
+        return Err(error);
+    }
     processes::run(git(dir).args(["checkout", "--detach", commit]), log)?;
     let actual = processes::output(git(dir).args(["rev-parse", "HEAD"]))?;
     if actual.trim() != commit {
@@ -117,6 +157,10 @@ pub fn prepare_commit(dir: &Path, commit: &str, log: &Path) -> Result<()> {
 pub fn ls_remote_main() -> Result<String> {
     let mut command = host::env_command("/usr/bin/git", &git_env());
     command.args([
+        "-c",
+        "core.askPass=",
+        "-c",
+        "credential.helper=",
         "ls-remote",
         "--exit-code",
         UPSTREAM_ORIGIN,
@@ -208,5 +252,30 @@ mod tests {
         assert!(synchronize(&target, source.to_str().unwrap(), sha.trim(), &log).is_err());
         assert_eq!(fs::read_to_string(target.join("file")).unwrap(), "keep");
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn git_env_disables_ssh_and_git_askpass() {
+        let env = git_env();
+        assert!(env.contains(&("GIT_TERMINAL_PROMPT", "0".into())));
+        assert!(env.contains(&("GIT_ASKPASS", String::new())));
+        assert!(env.contains(&("SSH_ASKPASS", String::new())));
+        assert!(env.contains(&("SSH_ASKPASS_REQUIRE", "never".into())));
+    }
+
+    #[test]
+    fn detects_dmca_and_missing_repository_errors() {
+        assert!(is_unavailable_source_log(
+            "remote: Repository unavailable due to DMCA takedown.\nfatal: The requested URL returned error: 403"
+        ));
+        assert!(is_unavailable_source_log(
+            "remote: Repository not found.\nfatal: The requested URL returned error: 404"
+        ));
+        assert!(is_unavailable_source_log(
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+        ));
+        assert!(!is_unavailable_source_log(
+            "fatal: unable to access: Could not resolve host: github.com"
+        ));
     }
 }

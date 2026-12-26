@@ -20,6 +20,11 @@ impl App {
         } else {
             "Verificando dependências…".into()
         };
+        if matches!(action, Action::Install | Action::Dependencies) {
+            self.progress.start(self.status.clone());
+        } else {
+            self.progress.reset();
+        }
         std::thread::spawn(move || {
             let report = |message: &str| {
                 let _ = tx.send(Event::Line(message.into()));
@@ -117,6 +122,7 @@ impl App {
         self.rx = Some(rx);
         self.busy = Some(Action::UpdateInstall);
         self.status = "Baixando atualização…".into();
+        self.progress.start(self.status.clone());
         std::thread::spawn(move || {
             let report = |message: &str| {
                 let _ = tx.send(Event::Line(message.into()));

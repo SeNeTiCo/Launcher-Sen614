@@ -9,7 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Subscription, Task, Theme,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
-use sen614_ui_kit::{cover, icons, input, music, theme, transition};
+use sen614_ui_kit::{cover, icons, input, music, progress, theme, transition};
 
 use crate::{
     ports::{
@@ -72,6 +72,7 @@ struct FusionApp {
     xmem_busy: bool,
     xmem_status_line: String,
     xmem_logs: VecDeque<String>,
+    xmem_progress: progress::InstallProgress,
     xmem_rx: Option<Receiver<XmemEvent>>,
     xmem_confirm: Option<(Vec<String>, Vec<String>)>,
     game_directory: Option<PathBuf>,
@@ -89,6 +90,7 @@ struct FusionApp {
     larp_busy: bool,
     larp_status_line: String,
     larp_logs: VecDeque<String>,
+    larp_progress: progress::InstallProgress,
     larp_rx: Option<Receiver<LarpEvent>>,
     larp_confirm: Option<(Vec<String>, Vec<String>)>,
     lmb_status: Option<lmb::StatusInfo>,
@@ -100,6 +102,7 @@ struct FusionApp {
     lmb_busy: bool,
     lmb_status_line: String,
     lmb_logs: VecDeque<String>,
+    lmb_progress: progress::InstallProgress,
     lmb_rx: Option<Receiver<LmbEvent>>,
     lmb_confirm: Option<(Vec<String>, Vec<String>)>,
     picker_busy: bool,
@@ -244,6 +247,7 @@ impl Default for FusionApp {
             xmem_busy: false,
             xmem_status_line: String::new(),
             xmem_logs: VecDeque::new(),
+            xmem_progress: progress::InstallProgress::default(),
             xmem_rx: None,
             xmem_confirm: None,
             game_directory,
@@ -261,6 +265,7 @@ impl Default for FusionApp {
             larp_busy: false,
             larp_status_line: String::new(),
             larp_logs: VecDeque::new(),
+            larp_progress: progress::InstallProgress::default(),
             larp_rx: None,
             larp_confirm: None,
             lmb_status: lmb::status().ok(),
@@ -272,6 +277,7 @@ impl Default for FusionApp {
             lmb_busy: false,
             lmb_status_line: String::new(),
             lmb_logs: VecDeque::new(),
+            lmb_progress: progress::InstallProgress::default(),
             lmb_rx: None,
             lmb_confirm: None,
             picker_busy: false,
@@ -569,6 +575,7 @@ impl FusionApp {
         self.xmem_busy = true;
         self.xmem_status_line = busy_label.to_string();
         self.xmem_logs.clear();
+        self.xmem_progress.start(busy_label);
         std::thread::spawn(move || {
             let report = |line: &str| {
                 let _ = tx.send(XmemEvent::Line(line.to_string()));
@@ -665,6 +672,7 @@ impl FusionApp {
         self.larp_busy = true;
         self.larp_status_line = busy_label.to_string();
         self.larp_logs.clear();
+        self.larp_progress.start(busy_label);
         std::thread::spawn(move || {
             let report = |line: &str| {
                 let _ = tx.send(LarpEvent::Line(line.to_string()));
@@ -760,6 +768,7 @@ impl FusionApp {
         self.lmb_busy = true;
         self.lmb_status_line = busy_label.to_string();
         self.lmb_logs.clear();
+        self.lmb_progress.start(busy_label);
         std::thread::spawn(move || {
             let report = |line: &str| {
                 let _ = tx.send(LmbEvent::Line(line.to_string()));
@@ -904,6 +913,9 @@ impl FusionApp {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => {
+                self.xmem_progress.tick();
+                self.larp_progress.tick();
+                self.lmb_progress.tick();
                 if let Some(rx) = &self.rx
                     && let Ok(result) = rx.try_recv()
                 {
@@ -942,6 +954,7 @@ impl FusionApp {
                     match event {
                         XmemEvent::Line(line) => {
                             self.xmem_status_line = line.clone();
+                            self.xmem_progress.advance_from_line(&line);
                             self.push_xmem_log(line);
                         }
                         XmemEvent::NeedConfirm { packages, tools } => {
@@ -949,6 +962,8 @@ impl FusionApp {
                             self.xmem_busy = false;
                             self.xmem_status_line =
                                 "Autorize a instalação dos pacotes necessários.".into();
+                            self.xmem_progress
+                                .pause_for_confirm(self.xmem_status_line.clone());
                             self.xmem_confirm = Some((packages, tools));
                         }
                         XmemEvent::Done(result) => {
@@ -957,11 +972,14 @@ impl FusionApp {
                             match result {
                                 Ok(message) => {
                                     self.xmem_status_line = message.clone();
+                                    self.xmem_progress.finish(true, message.clone());
                                     self.push_xmem_log(message);
                                 }
                                 Err(error) => {
                                     self.log_open = true;
                                     self.xmem_status_line = format!("Erro: {error}");
+                                    self.xmem_progress
+                                        .finish(false, self.xmem_status_line.clone());
                                     self.push_xmem_log(format!("Erro: {error}"));
                                 }
                             }
@@ -981,6 +999,7 @@ impl FusionApp {
                     match event {
                         LarpEvent::Line(line) => {
                             self.larp_status_line = line.clone();
+                            self.larp_progress.advance_from_line(&line);
                             self.push_larp_log(line);
                         }
                         LarpEvent::NeedConfirm { packages, tools } => {
@@ -988,6 +1007,8 @@ impl FusionApp {
                             self.larp_busy = false;
                             self.larp_status_line =
                                 "Autorize a instalação dos pacotes necessários.".into();
+                            self.larp_progress
+                                .pause_for_confirm(self.larp_status_line.clone());
                             self.larp_confirm = Some((packages, tools));
                         }
                         LarpEvent::Done(result) => {
@@ -996,11 +1017,14 @@ impl FusionApp {
                             match result {
                                 Ok(message) => {
                                     self.larp_status_line = message.clone();
+                                    self.larp_progress.finish(true, message.clone());
                                     self.push_larp_log(message);
                                 }
                                 Err(error) => {
                                     self.log_open = true;
                                     self.larp_status_line = format!("Erro: {error}");
+                                    self.larp_progress
+                                        .finish(false, self.larp_status_line.clone());
                                     self.push_larp_log(format!("Erro: {error}"));
                                 }
                             }
@@ -1019,6 +1043,7 @@ impl FusionApp {
                     match event {
                         LmbEvent::Line(line) => {
                             self.lmb_status_line = line.clone();
+                            self.lmb_progress.advance_from_line(&line);
                             self.push_lmb_log(line);
                         }
                         LmbEvent::NeedConfirm { packages, tools } => {
@@ -1026,6 +1051,8 @@ impl FusionApp {
                             self.lmb_busy = false;
                             self.lmb_status_line =
                                 "Autorize a instalação dos pacotes necessários.".into();
+                            self.lmb_progress
+                                .pause_for_confirm(self.lmb_status_line.clone());
                             self.lmb_confirm = Some((packages, tools));
                         }
                         LmbEvent::Done(result) => {
@@ -1034,11 +1061,14 @@ impl FusionApp {
                             match result {
                                 Ok(message) => {
                                     self.lmb_status_line = message.clone();
+                                    self.lmb_progress.finish(true, message.clone());
                                     self.push_lmb_log(message);
                                 }
                                 Err(error) => {
                                     self.log_open = true;
                                     self.lmb_status_line = format!("Erro: {error}");
+                                    self.lmb_progress
+                                        .finish(false, self.lmb_status_line.clone());
                                     self.push_lmb_log(format!("Erro: {error}"));
                                 }
                             }
@@ -2117,7 +2147,12 @@ impl FusionApp {
                 .color(theme::TEXT_PRIMARY)
         ]
         .spacing(8);
-        if !self.xmem_status_line.is_empty() {
+        if self.xmem_progress.is_visible() {
+            log_content = log_content.push(
+                self.xmem_progress
+                    .view(self.language.translate(self.xmem_progress.label())),
+            );
+        } else if !self.xmem_status_line.is_empty() {
             log_content = log_content.push(
                 self.localized_text(&self.xmem_status_line)
                     .size(13)
@@ -2500,13 +2535,25 @@ impl FusionApp {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let log_content = column![
+        let mut log_content = column![
             self.localized_text("Status e log")
                 .size(14)
                 .color(theme::TEXT_PRIMARY),
-            self.localized_text(&status_text)
-                .size(13)
-                .color(theme::TEXT_PRIMARY),
+        ]
+        .spacing(8);
+        if self.larp_progress.is_visible() {
+            log_content = log_content.push(
+                self.larp_progress
+                    .view(self.language.translate(self.larp_progress.label())),
+            );
+        } else {
+            log_content = log_content.push(
+                self.localized_text(&status_text)
+                    .size(13)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
+        log_content = log_content.push(
             scrollable(
                 text(log_text)
                     .font(Font::MONOSPACE)
@@ -2515,8 +2562,7 @@ impl FusionApp {
             )
             .height(Length::Fixed(200.0))
             .width(Length::Fill),
-        ]
-        .spacing(8);
+        );
         container(log_content)
             .padding(14)
             .width(Length::Fixed(620.0))
@@ -2894,13 +2940,25 @@ impl FusionApp {
         } else {
             self.lmb_logs.iter().cloned().collect::<Vec<_>>().join("\n")
         };
-        let log_content = column![
+        let mut log_content = column![
             self.localized_text("Status e log")
                 .size(14)
                 .color(theme::TEXT_PRIMARY),
-            self.localized_text(&status_text)
-                .size(13)
-                .color(theme::TEXT_PRIMARY),
+        ]
+        .spacing(8);
+        if self.lmb_progress.is_visible() {
+            log_content = log_content.push(
+                self.lmb_progress
+                    .view(self.language.translate(self.lmb_progress.label())),
+            );
+        } else {
+            log_content = log_content.push(
+                self.localized_text(&status_text)
+                    .size(13)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        }
+        log_content = log_content.push(
             scrollable(
                 text(log_text)
                     .font(Font::MONOSPACE)
@@ -2909,8 +2967,7 @@ impl FusionApp {
             )
             .height(Length::Fixed(200.0))
             .width(Length::Fill),
-        ]
-        .spacing(8);
+        );
         container(log_content)
             .padding(14)
             .width(Length::Fixed(620.0))

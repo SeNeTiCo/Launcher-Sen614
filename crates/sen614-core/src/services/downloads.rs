@@ -68,7 +68,17 @@ pub fn fetch(url: &str, target: &Path, digest: &Digest, log: &Path) -> Result<()
         .arg(&partial)
         .arg("--")
         .arg(url);
-    processes::run(&mut c, log)?;
+    if let Err(error) = processes::run(&mut c, log) {
+        if matches!(
+            error,
+            LauncherError::External { code: Some(22), .. }
+        ) {
+            return Err(LauncherError::Validation(
+                "O arquivo deste port não está mais disponível no servidor de origem.".into(),
+            ));
+        }
+        return Err(error);
+    }
     if !digest.verify(&partial)? {
         return Err(LauncherError::Validation(
             "Download recusado: hash divergente".into(),

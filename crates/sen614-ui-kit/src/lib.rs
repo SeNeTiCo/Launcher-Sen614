@@ -4,6 +4,7 @@ pub mod icons;
 pub mod input;
 pub mod legal;
 pub mod music;
+pub mod progress;
 pub mod theme;
 pub mod transition;
 
