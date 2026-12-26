@@ -1,3 +1,6 @@
+# Nome interno legado mantido por compatibilidade com Flatpak, atalhos .desktop
+# e atualizações da v1. Na interface e nas releases este app é exibido como
+# Sen614 "Hermes" (veja `HERMES_DISPLAY_NAME` em `crates/sen614-ui-kit/src/lib.rs`).
 [package]
 name = "victory-xmem-launcher"
 version.workspace = true

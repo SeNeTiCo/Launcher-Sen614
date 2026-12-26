@@ -18,10 +18,7 @@ use std::{
 
 const RID: &str = "rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b";
 const SEED: &str = "z6MkoD4tKh4U8QKLQi5c91QMrAPJNVKsXEmfXEWHnZN5YenP";
-const DIRECT_SEEDS: [&str; 2] = [
-    "seed.pengvin.dev:8776",
-    "hkm0b4ywrts.sn.mynetname.net:8776",
-];
+const DIRECT_SEEDS: [&str; 1] = ["hkm0b4ywrts.sn.mynetname.net:8776"];
 
 pub const PACKAGE_KEYS: &[&str] = &[
     "base",
@@ -170,21 +167,50 @@ fn storage_dir() -> PathBuf {
         .join(RID.trim_start_matches("rad:"))
 }
 
-fn connect_seeds(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) {
+fn connect_seeds(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) -> bool {
     progress("Conectando ao seed Radicle…");
-    let mut any_connected = false;
     for endpoint in DIRECT_SEEDS {
         let mut connect = host::env_command("/usr/bin/timeout", env);
         connect
-            .args(["-k", "3", "15"])
+            .args(["-k", "3", "8"])
             .arg(rad)
-            .args(["node", "connect", "--timeout", "10s", &format!("{SEED}@{endpoint}")]);
+            .args([
+                "node",
+                "connect",
+                "--timeout",
+                "5s",
+                &format!("{SEED}@{endpoint}"),
+            ]);
         if processes::run_capture(&mut connect, &log_path()).is_ok() {
-            any_connected = true;
+            return true;
         }
     }
-    if !any_connected {
-        progress("Seed direto indisponível; usando a descoberta da rede Radicle…");
+    progress("Seed direto indisponível; usando a descoberta da rede Radicle…");
+    false
+}
+
+fn sync_args(attempt: u32, use_direct_seed: bool) -> Vec<&'static str> {
+    let mut args = vec!["sync", "--fetch", "--replicas", "1"];
+    if attempt == 1 && use_direct_seed {
+        args.extend(["--seed", SEED]);
+    } else {
+        args.extend(["--max-replicas", "3"]);
+    }
+    args.extend([
+        "--timeout",
+        "10s",
+        "--signed-refs-feature-level",
+        "parent",
+        RID,
+    ]);
+    args
+}
+
+fn sync_deadline(connected_direct_seed: bool) -> Duration {
+    if connected_direct_seed {
+        Duration::from_secs(45)
+    } else {
+        Duration::from_secs(20)
     }
 }
 
@@ -207,12 +233,17 @@ fn signed_refs_ready(rad: &Path, env: &[(&str, String)]) -> bool {
         .unwrap_or(false)
 }
 
-fn sync_repository(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) -> Result<()> {
+fn sync_repository(
+    rad: &Path,
+    env: &[(&str, String)],
+    connected_direct_seed: bool,
+    progress: &dyn Fn(&str),
+) -> Result<()> {
     let storage = storage_dir();
     if storage_ready(&storage) || signed_refs_ready(rad, env) {
         return Ok(());
     }
-    let deadline = Instant::now() + Duration::from_secs(90);
+    let deadline = Instant::now() + sync_deadline(connected_direct_seed);
     let mut attempt = 0u32;
     loop {
         attempt += 1;
@@ -220,19 +251,9 @@ fn sync_repository(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) 
             "Sincronizando o PengVIn pela rede Radicle (tentativa {attempt})…"
         ));
         let mut sync = host::env_command("/usr/bin/timeout", env);
-        sync.args(["-k", "3", "45"])
+        sync.args(["-k", "3", "30"])
             .arg(rad)
-            .args(["sync", "--fetch", "--replicas", "1"]);
-        if attempt > 1 {
-            sync.args(["--max-replicas", "3"]);
-        }
-        sync.args([
-            "--timeout",
-            "30s",
-            "--signed-refs-feature-level",
-            "parent",
-            RID,
-        ]);
+            .args(sync_args(attempt, connected_direct_seed));
         let _ = processes::run_capture(&mut sync, &log_path());
         if storage_ready(&storage) || signed_refs_ready(rad, env) {
             return Ok(());
@@ -352,8 +373,8 @@ fn ensure_source(progress: &dyn Fn(&str)) -> Result<PathBuf> {
             if let Err(error) = ensure_seed_policy(&rad, &env) {
                 Some(error)
             } else {
-                connect_seeds(&rad, &env, progress);
-                match sync_repository(&rad, &env, progress) {
+                let connected_direct = connect_seeds(&rad, &env, progress);
+                match sync_repository(&rad, &env, connected_direct, progress) {
                     Ok(()) => match clone_via_radicle(&rad, &env, &dest, progress) {
                         Ok(()) => return Ok(dest),
                         Err(error) => {
@@ -525,5 +546,45 @@ mod tests {
                 "{family:?}"
             );
         }
+    }
+
+    #[test]
+    fn direct_seeds_excludes_dead_pengvin_hostname() {
+        assert!(!super::DIRECT_SEEDS.is_empty());
+        assert!(
+            !super::DIRECT_SEEDS
+                .iter()
+                .any(|seed| seed.contains("seed.pengvin.dev"))
+        );
+    }
+
+    #[test]
+    fn sync_args_passes_direct_seed_on_first_attempt_and_falls_back_to_network() {
+        let first_direct = super::sync_args(1, true);
+        assert!(first_direct.windows(2).any(|w| w == ["--seed", super::SEED]));
+        assert!(first_direct.windows(2).any(|w| w == ["--timeout", "10s"]));
+        assert!(
+            first_direct
+                .windows(2)
+                .any(|w| w == ["--signed-refs-feature-level", "parent"])
+        );
+        assert!(!first_direct.contains(&"--max-replicas"));
+
+        let retry_network = super::sync_args(2, true);
+        assert!(!retry_network.contains(&"--seed"));
+        assert!(
+            retry_network
+                .windows(2)
+                .any(|w| w == ["--max-replicas", "3"])
+        );
+
+        let no_direct = super::sync_args(1, false);
+        assert!(!no_direct.contains(&"--seed"));
+        assert!(no_direct.windows(2).any(|w| w == ["--max-replicas", "3"]));
+    }
+
+    #[test]
+    fn sync_deadline_is_shorter_when_direct_seed_is_unreachable() {
+        assert!(super::sync_deadline(false) < super::sync_deadline(true));
     }
 }

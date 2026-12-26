@@ -221,48 +221,35 @@ pub fn verify_ref_lists(
 }
 
 fn verify_ed25519(refs_bytes: &[u8], sig_bytes: &[u8]) -> Result<()> {
-    let dir = std::env::temp_dir().join(format!(
-        "sen614-pengvin-verify-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    fs::create_dir_all(&dir).map_err(|e| LauncherError::io(&dir, e))?;
-    let pem_path = dir.join("delegate.pem");
-    let refs_path = dir.join("refs");
-    let sig_path = dir.join("signature.bin");
-    let outcome = (|| {
-        fs::write(&pem_path, DELEGATE_PUBLIC_KEY_PEM)
-            .map_err(|e| LauncherError::io(&pem_path, e))?;
-        fs::write(&refs_path, refs_bytes).map_err(|e| LauncherError::io(&refs_path, e))?;
-        fs::write(&sig_path, sig_bytes).map_err(|e| LauncherError::io(&sig_path, e))?;
-        let mut cmd = host::command("/usr/bin/openssl");
-        cmd.args(["pkeyutl", "-verify", "-pubin", "-rawin", "-inkey"])
-            .arg(&pem_path)
-            .arg("-in")
-            .arg(&refs_path)
-            .arg("-sigfile")
-            .arg(&sig_path);
-        let out = cmd
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|e| {
-                LauncherError::Validation(format!(
-                    "Assinatura HTTPS do PengVIn inválida ou openssl indisponível: {e}"
-                ))
-            })?;
-        if !out.status.success() {
-            let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(LauncherError::Validation(format!(
-                "Assinatura HTTPS do PengVIn inválida ou openssl indisponível: {detail}"
-            )));
-        }
-        Ok(())
-    })();
-    let _ = fs::remove_dir_all(&dir);
-    outcome
+    let dir = host::HostTempDir::new("pengvin-verify")?;
+    let pem_path = dir.path().join("delegate.pem");
+    let refs_path = dir.path().join("refs");
+    let sig_path = dir.path().join("signature.bin");
+    fs::write(&pem_path, DELEGATE_PUBLIC_KEY_PEM).map_err(|e| LauncherError::io(&pem_path, e))?;
+    fs::write(&refs_path, refs_bytes).map_err(|e| LauncherError::io(&refs_path, e))?;
+    fs::write(&sig_path, sig_bytes).map_err(|e| LauncherError::io(&sig_path, e))?;
+    let mut cmd = host::command("/usr/bin/openssl");
+    cmd.args(["pkeyutl", "-verify", "-pubin", "-rawin", "-inkey"])
+        .arg(&pem_path)
+        .arg("-in")
+        .arg(&refs_path)
+        .arg("-sigfile")
+        .arg(&sig_path);
+    let out = cmd
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| {
+            LauncherError::Validation(format!(
+                "Assinatura HTTPS do PengVIn inválida ou openssl indisponível: {e}"
+            ))
+        })?;
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(LauncherError::Validation(format!(
+            "Assinatura HTTPS do PengVIn inválida ou openssl indisponível: {detail}"
+        )));
+    }
+    Ok(())
 }
 
 fn verify_fetched_repo(repo: &Path) -> Result<(String, String, String)> {
@@ -323,6 +310,15 @@ fn verify_fetched_repo(repo: &Path) -> Result<(String, String, String)> {
     Ok((main_commit, rad_id_commit, sigrefs_commit))
 }
 
+fn fallback_refspecs() -> Vec<String> {
+    let ns = format!("refs/namespaces/{DELEGATE_NID}/refs");
+    vec![
+        format!("+{ns}/heads/*:{ns}/heads/*"),
+        format!("+{ns}/rad/*:{ns}/rad/*"),
+        format!("+{ns}/cobs/xyz.radicle.id/*:{ns}/cobs/xyz.radicle.id/*"),
+    ]
+}
+
 /// Fetches the PengVIn Radicle repository over HTTPS from public Radicle seeds,
 /// verifies the delegate Ed25519 signature over `rad/sigrefs` and commit
 /// ancestry, and populates `storage` as a valid bare repository.
@@ -340,12 +336,7 @@ pub fn fetch_verified_storage(
     let _ = fs::remove_dir_all(&staging);
     init_bare_repo(&staging, log)?;
 
-    let ns = format!("refs/namespaces/{DELEGATE_NID}/refs");
-    let refspecs = [
-        format!("+{ns}/heads/main:{ns}/heads/main"),
-        format!("+{ns}/rad/id:{ns}/rad/id"),
-        format!("+{ns}/rad/sigrefs:{ns}/rad/sigrefs"),
-    ];
+    let refspecs = fallback_refspecs();
 
     let mut last_error = None;
     let mut verified = None;
@@ -440,5 +431,22 @@ mod tests {
         assert!(env.contains(&("GIT_ASKPASS", String::new())));
         assert!(env.contains(&("SSH_ASKPASS", String::new())));
         assert!(env.contains(&("SSH_ASKPASS_REQUIRE", "never".into())));
+    }
+
+    #[test]
+    fn verify_ed25519_reads_key_from_host_shared_temp_dir() {
+        let err = verify_ed25519(b"payload", &[0u8; 64]).unwrap_err().to_string();
+        assert!(
+            !err.contains("No such file or directory"),
+            "openssl failed to open delegate.pem across sandbox boundary: {err}"
+        );
+    }
+
+    #[test]
+    fn fallback_refspecs_include_radicle_identity_cob_and_rad_refs() {
+        let specs = fallback_refspecs();
+        assert!(specs.iter().any(|s| s.contains("/heads/*:")));
+        assert!(specs.iter().any(|s| s.contains("/rad/*:")));
+        assert!(specs.iter().any(|s| s.contains("/cobs/xyz.radicle.id/*:")));
     }
 }

@@ -1,3 +1,6 @@
+# Nome técnico estável do app secundário (Fusion). Na interface e nas releases
+# este app usa o codinome da versão atual, como Sen614 "Super Saiyajin 2"
+# (veja `FUSION_DISPLAY_NAME` em `crates/sen614-ui-kit/src/lib.rs`).
 [package]
 name = "sen614-fusion"
 version.workspace = true

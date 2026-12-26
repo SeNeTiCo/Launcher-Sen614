@@ -3,6 +3,31 @@
 Documento técnico para desenvolvimento e testes. O README principal é voltado
 ao usuário final.
 
+## Nomenclatura interna vs. Release
+
+Os identificadores internos (nomes de crates, binários, App ID Flatpak e pastas
+de dados) permanecem estáveis entre versões para preservar atualizações,
+atalhos `.desktop`, configurações e saves dos usuários. Apenas os nomes de
+exibição mudam conforme o codinome da release (definidos em
+`crates/sen614-ui-kit/src/lib.rs`).
+
+| Nome na Release / UI | Nome interno no código | Motivo |
+| --- | --- | --- |
+| **Sen614 0.9.0 "Hermes"** | Crate/binário `victory-xmem-launcher` (`apps/hermes`) | Nome técnico herdado da v1; mantido no binário e no Flatpak (`command: victory-xmem-launcher`) para não quebrar upgrades e atalhos existentes. |
+| **Sen614 0.9.0 "Super Saiyajin 2"** | Crate/binário `sen614-fusion` (`apps/fusion`) | `fusion` é o nome técnico estável do app secundário; `"Super Saiyajin 2"` é o codinome temático da release `0.9.0`. |
+| **Sen614** (`Sen614.flatpak`) | App ID `io.github.senetico.Sen614`, dados em `~/.local/share/sen614` e `~/.local/share/sen614-fusion` | Identificadores fixos entre releases para manter compatibilidade de dados e atualizações automáticas. |
+
+## Mapa do repositório
+
+| Caminho | Responsabilidade |
+| --- | --- |
+| `apps/hermes/` | App principal (**Hermes**): instalador de dependências, atualizador do launcher e port **PengVIn**. |
+| `apps/fusion/` | App secundário (**Super Saiyajin 2 / Fusion**): execução e atualização do **`larp-more-better`**, logs e diagnósticos. *(Os módulos `ports/xmem` e `ports/larp_xmem` são legado mantido temporariamente pelos utilitários compartilhados de runtime, jogo e saves.)* |
+| `crates/sen614-core/` | Serviços compartilhados: comandos no host (`flatpak-spawn`), downloads verificados, pacotes, logs seguros, storage e updater. |
+| `crates/sen614-manager/` | Gerenciador de itens instalados e lixeira (Hermes e Fusion). |
+| `crates/sen614-ui-kit/` | Tema visual, ícones, música, integração `.desktop`, entrada de controle e nomes de exibição da release. |
+| `flatpak/` | Manifesto, arquivos `.desktop` e metadados AppStream do bundle `Sen614.flatpak`. |
+
 ## Ambiente testado
 
 - Fedora KDE 45 `x86_64`, GPU AMD/RADV.

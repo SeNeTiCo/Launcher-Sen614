@@ -12,6 +12,8 @@ pub const APP_ICON: &[u8] = include_bytes!("../assets/images/app-icon.png");
 pub const APP_ICON_128: &[u8] = include_bytes!("../assets/images/app-icon-128.png");
 pub const APP_ICON_64: &[u8] = include_bytes!("../assets/images/app-icon-64.png");
 pub const APP_ICON_256: &[u8] = include_bytes!("../assets/images/app-icon-256.png");
+// Release display names (single source of truth). Internal binary/crate names
+// (`victory-xmem-launcher`, `sen614-fusion`) stay stable for compatibility.
 pub const HERMES_DISPLAY_NAME: &str = concat!("Sen614 ", env!("CARGO_PKG_VERSION"), " \"Hermes\"");
 pub const FUSION_DISPLAY_NAME: &str = concat!(
     "Sen614 ",

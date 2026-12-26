@@ -38,34 +38,12 @@ pub fn pengvin_mesa_dir() -> PathBuf {
     paths::host_xdg_data_home().join("PengVIn/deps/mesa-inst")
 }
 
-fn has_pci_gpu_vendor(vendor_hex: &str) -> bool {
-    let Ok(entries) = fs::read_dir("/sys/bus/pci/devices") else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let dir = entry.path();
-        let Ok(vendor) = fs::read_to_string(dir.join("vendor")) else {
-            continue;
-        };
-        if !vendor.trim().eq_ignore_ascii_case(vendor_hex) {
-            continue;
-        }
-        let Ok(class) = fs::read_to_string(dir.join("class")) else {
-            continue;
-        };
-        if class.trim().starts_with("0x03") {
-            return true;
-        }
-    }
-    false
-}
-
 pub fn has_amd_gpu() -> bool {
-    has_pci_gpu_vendor("0x1002")
+    host::has_pci_gpu_vendor("0x1002")
 }
 
 pub fn has_nvidia_gpu() -> bool {
-    has_pci_gpu_vendor("0x10de")
+    host::has_pci_gpu_vendor("0x10de")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,22 +218,20 @@ pub fn snapshot_radv(root: &Path, source_mesa: &Path) -> Result<String> {
     Ok(hash)
 }
 
+const SYSTEM_RADV_ICD_CANDIDATES: &[&str] = &[
+    "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
+    "/usr/share/vulkan/icd.d/radeon_icd.json",
+];
+
+const SYSTEM_RADV_LIB_CANDIDATES: &[&str] = &[
+    "/usr/lib64/libvulkan_radeon.so",
+    "/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so",
+    "/usr/lib/libvulkan_radeon.so",
+];
+
 fn find_system_radv() -> Option<(PathBuf, PathBuf)> {
-    let icd = [
-        "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
-        "/usr/share/vulkan/icd.d/radeon_icd.json",
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .find(|p| p.is_file())?;
-    let lib = [
-        "/usr/lib64/libvulkan_radeon.so",
-        "/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so",
-        "/usr/lib/libvulkan_radeon.so",
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .find(|p| p.is_file())?;
+    let icd = host::find_host_file(SYSTEM_RADV_ICD_CANDIDATES)?;
+    let lib = host::find_host_file(SYSTEM_RADV_LIB_CANDIDATES)?;
     Some((icd, lib))
 }
 
@@ -279,8 +255,8 @@ fn ensure_system_radv(root: &Path) -> Result<PathBuf> {
     fs::create_dir_all(staging.join("lib64"))
         .map_err(|error| LauncherError::io(&staging, error))?;
     let outcome: Result<()> = (|| {
-        fs::copy(&icd, staging.join(ICD)).map_err(|error| LauncherError::io(&icd, error))?;
-        fs::copy(&lib, staging.join(RADV_LIB)).map_err(|error| LauncherError::io(&lib, error))?;
+        host::copy_from_host(&icd, &staging.join(ICD))?;
+        host::copy_from_host(&lib, &staging.join(RADV_LIB))?;
         validate_mesa(&staging)?;
         if target.exists() {
             fs::remove_dir_all(&target).map_err(|error| LauncherError::io(&target, error))?;

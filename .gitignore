@@ -7,6 +7,10 @@
 /target-compat/
 /dist/
 /releases/
+/Sen614.flatpak
+/flatpak/build/
+/flatpak/repo/
+/.flatpak-builder/
 
 # Local runtime, user data and diagnostics
 /logs/
