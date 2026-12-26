@@ -212,6 +212,7 @@ enum Message {
     ConfirmLmbInstall,
     CancelLmbInstall,
     PlayLmb,
+    UpdateLmb,
     RollbackLmb,
     Language(crate::i18n::Language),
     ToggleMusic,
@@ -1622,6 +1623,16 @@ impl FusionApp {
             Message::PlayLmb => {
                 self.lmb_confirm_play = true;
                 self.start_lmb_play(false);
+                Task::none()
+            }
+            Message::UpdateLmb => {
+                self.start_lmb_task(
+                    "Verificando atualizações do larp-more-better…",
+                    |report, tx| {
+                        let result = lmb::update(report).map_err(|error| error.to_string());
+                        let _ = tx.send(LmbEvent::Done(result));
+                    },
+                );
                 Task::none()
             }
             Message::RollbackLmb => {
@@ -3186,17 +3197,30 @@ impl FusionApp {
                         )
                         .push(manual_input)
                         .push(row![choose_manual, use_manual].spacing(8));
-                    if status.installed && !status.manual && status.previous_version.is_some() {
-                        let rollback =
-                            button(self.localized_text("Restaurar versão anterior").size(13))
-                                .padding([10, 14])
-                                .style(theme::secondary_button);
-                        let rollback = if idle {
-                            rollback.on_press(Message::RollbackLmb)
+                    if status.installed && !status.manual {
+                        let mut version_actions = row![].spacing(8);
+                        let update_btn = button(self.localized_text("Atualizar").size(13))
+                            .padding([10, 14])
+                            .style(theme::purple_button);
+                        let update_btn = if idle {
+                            update_btn.on_press(Message::UpdateLmb)
                         } else {
-                            rollback
+                            update_btn
                         };
-                        config = config.push(rollback);
+                        version_actions = version_actions.push(update_btn);
+                        if status.previous_version.is_some() {
+                            let rollback =
+                                button(self.localized_text("Restaurar versão anterior").size(13))
+                                    .padding([10, 14])
+                                    .style(theme::secondary_button);
+                            let rollback = if idle {
+                                rollback.on_press(Message::RollbackLmb)
+                            } else {
+                                rollback
+                            };
+                            version_actions = version_actions.push(rollback);
+                        }
+                        config = config.push(version_actions);
                     }
                     if status.installed {
                         let port_home = lmb::home(&crate::paths::data_root());

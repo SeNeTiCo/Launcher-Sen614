@@ -28,7 +28,7 @@ use crate::{
 pub(crate) const EXTRACT: &str = r#"
 import pathlib, stat, sys, zipfile
 
-EXPECTED_ROOT = "LarpMoreBetter-0.8.1"
+EXPECTED_ROOT = sys.argv[3] if len(sys.argv) > 3 else "LarpMoreBetter-0.8.1"
 with zipfile.ZipFile(sys.argv[1]) as archive:
     entries = archive.infolist()
     if len(entries) > 4096 or sum(item.file_size for item in entries) > 1024 * 1024**2:
@@ -96,7 +96,7 @@ impl StatusInfo {
     }
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     contract::home(&paths::data_root())
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn logs_dir() -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     let output = processes::output(host::command("/usr/bin/sha256sum").arg("--").arg(path))?;
     let digest = output
         .split_whitespace()
@@ -143,7 +143,12 @@ pub fn validate_package(root: &Path, release: &Release) -> Result<()> {
             "Pacote do larp-more-better não encontrado".into(),
         ));
     }
-    for relative in contract::REQUIRED_FILES {
+    let required: &[&str] = if release.tag == VERSION {
+        contract::REQUIRED_FILES
+    } else {
+        &[EXE_REL, BUILD_REL, contract::VERSION_JSON_REL, "bin/SDL3.dll"]
+    };
+    for relative in required {
         let path = root.join(relative);
         let metadata =
             fs::symlink_metadata(&path).map_err(|error| LauncherError::io(path.clone(), error))?;
@@ -281,12 +286,18 @@ pub(crate) fn temporary_name(prefix: &str) -> String {
     )
 }
 
-pub(crate) fn extract_package(archive: &Path, staging: &Path, log: &Path) -> Result<()> {
+pub(crate) fn extract_package(
+    archive: &Path,
+    staging: &Path,
+    expected_root: &str,
+    log: &Path,
+) -> Result<()> {
     processes::run(
         host::command("/usr/bin/python3")
             .args(["-I", "-c", EXTRACT])
             .arg(archive)
-            .arg(staging),
+            .arg(staging)
+            .arg(expected_root),
         log,
     )
 }
@@ -360,8 +371,9 @@ pub fn install(authorized: bool, progress: &dyn Fn(&str)) -> Result<String> {
     fs::create_dir_all(&staging).map_err(|error| LauncherError::io(&staging, error))?;
     let result: Result<()> = (|| {
         progress("Extraindo e validando o larp-more-better");
-        extract_package(&archive, &staging, &install_log)?;
-        validate_package(&staging.join(PACKAGE_ROOT), &state.current)?;
+        let expected_root = contract::package_root_for_tag(&state.current.tag);
+        extract_package(&archive, &staging, &expected_root, &install_log)?;
+        validate_package(&staging.join(&expected_root), &state.current)?;
         fs::rename(&staging, &target_version)
             .map_err(|error| LauncherError::io(&target_version, error))?;
         Ok(())
@@ -600,7 +612,7 @@ with zipfile.ZipFile(sys.argv[2], "w") as z:
                 .status()
                 .unwrap();
             assert!(status.success());
-            let result = extract_package(&archive, &staging, &log);
+            let result = extract_package(&archive, &staging, PACKAGE_ROOT, &log);
             assert!(result.is_err(), "{kind}");
             assert!(!root.join("evil").exists());
         }
@@ -614,7 +626,7 @@ with zipfile.ZipFile(sys.argv[2], "w") as z:
         assert!(status.success());
         let safe_root = root.join("safe-staging");
         fs::create_dir_all(&safe_root).unwrap();
-        extract_package(&archive, &safe_root, &log).unwrap();
+        extract_package(&archive, &safe_root, PACKAGE_ROOT, &log).unwrap();
         assert!(safe_root.join(PACKAGE_ROOT).join("bin/ok").is_file());
         fs::remove_dir_all(&root).unwrap();
     }
@@ -673,14 +685,18 @@ with zipfile.ZipFile(sys.argv[2], "w") as z:
     #[test]
     fn rollback_swaps_preserving_both_packages() {
         let home = temporary("rollback");
-        let current_pkg = home.join("versions/vnext").join(PACKAGE_ROOT);
+        let current_pkg = home
+            .join("versions/vnext")
+            .join(contract::package_root_for_tag("vnext"));
         fixture_package(&current_pkg, b"exe", b"zen");
         let current = Release {
             tag: "vnext".into(),
             executable_sha256: sha256_file(&current_pkg.join(contract::EXE_REL)).unwrap(),
             znver5_sha256: Some(sha256_file(&current_pkg.join(contract::ZEN5_EXE_REL)).unwrap()),
         };
-        let previous_pkg = home.join("versions/vprev").join(PACKAGE_ROOT);
+        let previous_pkg = home
+            .join("versions/vprev")
+            .join(contract::package_root_for_tag("vprev"));
         fixture_package(&previous_pkg, b"old-exe", b"old-zen");
         let previous = Release {
             tag: "vprev".into(),

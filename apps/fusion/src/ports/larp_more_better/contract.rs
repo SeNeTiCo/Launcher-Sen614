@@ -107,8 +107,13 @@ pub fn release_path(home: &Path, release: &Release) -> Result<PathBuf> {
     Ok(home.join("versions").join(&release.tag))
 }
 
+pub fn package_root_for_tag(tag: &str) -> String {
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    format!("LarpMoreBetter-{version}")
+}
+
 pub fn package_path(home: &Path, release: &Release) -> Result<PathBuf> {
-    Ok(release_path(home, release)?.join(PACKAGE_ROOT))
+    Ok(release_path(home, release)?.join(package_root_for_tag(&release.tag)))
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

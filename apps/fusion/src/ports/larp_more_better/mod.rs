@@ -1,6 +1,7 @@
 pub mod contract;
 pub mod install;
 pub mod launch;
+pub mod update;
 
 pub use contract::{
     Configuration, Release, State, VERSION, engine_invocation, home, package_path, release_path,
@@ -11,3 +12,4 @@ pub use install::{
     select_save, set_console, status, validate_manual, validate_package,
 };
 pub use launch::{LaunchParams, build_launch_spec, dry_run_lines, launch};
+pub use update::update;
