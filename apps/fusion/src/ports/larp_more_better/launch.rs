@@ -281,6 +281,7 @@ pub fn launch_streaming(
             log_path.display()
         ))
     })?;
+    drop(command);
     let child_pid = child.id();
     let done_flag = Arc::new(AtomicBool::new(false));
     let done_watcher = Arc::clone(&done_flag);
