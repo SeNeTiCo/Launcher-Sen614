@@ -176,10 +176,16 @@ fn stage_bounds(line: &str) -> (f32, f32) {
         return (0.16, 0.30);
     }
     if lower.contains("radicle") && lower.contains("identidade") {
-        return (0.38, 0.48);
+        return (0.34, 0.42);
     }
-    if lower.contains("sincronizando") && lower.contains("radicle") {
-        return (0.48, 0.62);
+    if lower.contains("iniciando o nó radicle") || lower.contains("aguardando o nó radicle") {
+        return (0.42, 0.50);
+    }
+    if lower.contains("conectando ao seed") || lower.contains("sincronizando") {
+        return (0.50, 0.62);
+    }
+    if lower.contains("fonte assinada") || lower.contains("repositório verificado") {
+        return (0.62, 0.72);
     }
     if lower.contains("baixando pengvin") || lower.contains("downloading pengvin") {
         return (0.62, 0.74);

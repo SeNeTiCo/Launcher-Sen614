@@ -3,6 +3,7 @@ pub use sen614_core::dependencies::{DependencyProvider, PortDependencies};
 use std::path::PathBuf;
 
 pub mod pengvin;
+pub mod pengvin_fallback;
 
 #[derive(Debug, Clone, Copy)]
 pub struct PortInfo {

@@ -47,7 +47,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     }
     c
 }
-pub fn run(c: &mut Command, log: &Path) -> Result<()> {
+pub fn open_rotating_log(log: &Path) -> Result<File> {
     let mut file =
         crate::services::logs::open(log, false).map_err(|e| LauncherError::io(log, e))?;
     if file
@@ -61,6 +61,11 @@ pub fn run(c: &mut Command, log: &Path) -> Result<()> {
             .map_err(|e| LauncherError::io(log, e))?;
         file = crate::services::logs::open(log, false).map_err(|e| LauncherError::io(log, e))?;
     }
+    Ok(file)
+}
+
+pub fn run(c: &mut Command, log: &Path) -> Result<()> {
+    let file = open_rotating_log(log)?;
     let stderr = file.try_clone().map_err(|e| LauncherError::io(log, e))?;
     let program = c.get_program().to_string_lossy().into_owned();
     let status = c
@@ -77,6 +82,39 @@ pub fn run(c: &mut Command, log: &Path) -> Result<()> {
         });
     }
     Ok(())
+}
+
+pub fn run_capture(c: &mut Command, log: &Path) -> Result<String> {
+    use std::io::Write;
+    let mut file = open_rotating_log(log)?;
+    let program = c.get_program().to_string_lossy().into_owned();
+    let out = c
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| LauncherError::io(&program, e))?;
+    if !out.stdout.is_empty() {
+        let _ = file.write_all(&out.stdout);
+    }
+    if !out.stderr.is_empty() {
+        let _ = file.write_all(&out.stderr);
+    }
+    let _ = writeln!(file, "[{program}] código {:?}", out.status.code());
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if detail.is_empty() {
+            return Err(LauncherError::External {
+                program,
+                code: out.status.code(),
+                log: log.into(),
+            });
+        }
+        return Err(LauncherError::Validation(format!(
+            "{program} falhou ({:?}): {}",
+            out.status.code(),
+            detail.lines().last().unwrap_or(&detail)
+        )));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 pub fn output(c: &mut Command) -> Result<String> {
     let program = c.get_program().to_string_lossy().into_owned();

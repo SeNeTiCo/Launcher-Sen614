@@ -2,7 +2,8 @@ use crate::{
     core::{
         dependencies::{self, log_path},
         ports::{
-            DependencyProvider, InstallContext, PortAdapter, PortDependencies, PortInfo, PortStatus,
+            DependencyProvider, InstallContext, PortAdapter, PortDependencies, PortInfo,
+            PortStatus, pengvin_fallback,
         },
     },
     error::{LauncherError, Result},
@@ -17,6 +18,10 @@ use std::{
 
 const RID: &str = "rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b";
 const SEED: &str = "z6MkoD4tKh4U8QKLQi5c91QMrAPJNVKsXEmfXEWHnZN5YenP";
+const DIRECT_SEEDS: [&str; 2] = [
+    "seed.pengvin.dev:8776",
+    "hkm0b4ywrts.sn.mynetname.net:8776",
+];
 
 pub const PACKAGE_KEYS: &[&str] = &[
     "base",
@@ -63,33 +68,50 @@ fn rad_path() -> Result<PathBuf> {
 fn rad_env() -> Result<Vec<(&'static str, String)>> {
     let mut env = tools::tool_env()?;
     env.push(("RAD_PASSPHRASE", String::new()));
+    env.push(("GIT_TERMINAL_PROMPT", "0".into()));
+    env.push(("GIT_ASKPASS", String::new()));
+    env.push(("SSH_ASKPASS", String::new()));
+    env.push(("SSH_ASKPASS_REQUIRE", "never".into()));
     Ok(env)
 }
 
 fn start_node(rad: &Path, env: &[(&str, String)]) -> Result<()> {
-    let mut start = host::env_command(rad, env);
-    start.args(["node", "start"]);
-    processes::run(&mut start, &log_path())
+    let mut start = host::env_command("/usr/bin/setsid", env);
+    start
+        .args(["--wait", "/usr/bin/timeout", "-k", "3", "30"])
+        .arg(rad)
+        .args(["node", "start"]);
+    processes::run_capture(&mut start, &log_path())?;
+    Ok(())
+}
+
+fn node_ready(rad: &Path, env: &[(&str, String)]) -> bool {
+    let mut status = host::env_command("/usr/bin/timeout", env);
+    status
+        .args(["-k", "3", "8"])
+        .arg(rad)
+        .args(["node", "status", "--only", "nid"]);
+    processes::output(&mut status).is_ok()
 }
 
 fn wait_for_node(rad: &Path, env: &[(&str, String)], timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     loop {
-        let mut status = host::env_command(rad, env);
-        status.args(["node", "status", "--only", "nid"]);
-        if processes::output(&mut status).is_ok() {
+        if node_ready(rad, env) {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(LauncherError::Validation(
-                "O nó Radicle não respondeu no tempo esperado".into(),
-            ));
+            return Err(LauncherError::Validation(format!(
+                "O nó Radicle não ficou pronto em {}s (pode estar sincronizando com a rede). Veja {}",
+                timeout.as_secs(),
+                paths::radicle_home().join("node/node.log").display()
+            )));
         }
         std::thread::sleep(Duration::from_secs(1));
     }
 }
 
-fn ensure_radicle_identity(progress: &dyn Fn(&str)) -> Result<()> {
+fn ensure_radicle_profile(progress: &dyn Fn(&str)) -> Result<()> {
     let env = rad_env()?;
     let rad = rad_path()?;
     let mut check = host::env_command(&rad, &env);
@@ -98,19 +120,28 @@ fn ensure_radicle_identity(progress: &dyn Fn(&str)) -> Result<()> {
         progress("Inicializando identidade Radicle");
         let mut auth = host::env_command(&rad, &env);
         auth.args(["auth", "--alias", "sen614"]);
-        processes::run(&mut auth, &log_path())?;
+        processes::run_capture(&mut auth, &log_path())?;
     }
-    // Starting an already-running node is harmless; wait until its control
-    // socket answers before issuing network commands.
-    let _ = start_node(&rad, &env);
+    Ok(())
+}
+
+fn ensure_radicle_node(progress: &dyn Fn(&str)) -> Result<()> {
+    let env = rad_env()?;
+    let rad = rad_path()?;
+    if node_ready(&rad, &env) {
+        return Ok(());
+    }
+    progress("Iniciando o nó Radicle…");
+    if let Err(error) = start_node(&rad, &env) {
+        progress(&format!("Aviso ao iniciar o nó Radicle: {error}"));
+    }
+    progress("Aguardando o nó Radicle ficar pronto (sincronizando com a rede)…");
     if wait_for_node(&rad, &env, Duration::from_secs(20)).is_err() {
-        let _ = start_node(&rad, &env);
-        wait_for_node(&rad, &env, Duration::from_secs(40)).map_err(|_| {
-            LauncherError::Validation(format!(
-                "O nó Radicle não iniciou; veja {}",
-                log_path().display()
-            ))
-        })?;
+        progress("Tentando iniciar o nó Radicle novamente…");
+        if let Err(error) = start_node(&rad, &env) {
+            progress(&format!("Aviso ao reiniciar o nó Radicle: {error}"));
+        }
+        wait_for_node(&rad, &env, Duration::from_secs(30))?;
     }
     Ok(())
 }
@@ -120,8 +151,8 @@ fn ensure_seed_policy(rad: &Path, env: &[(&str, String)]) -> Result<()> {
     for attempt in 0..5 {
         let mut seed = host::env_command(rad, env);
         seed.args(["seed", "--no-fetch", "--scope", "followed", RID]);
-        match processes::run(&mut seed, &log_path()) {
-            Ok(()) => return Ok(()),
+        match processes::run_capture(&mut seed, &log_path()) {
+            Ok(_) => return Ok(()),
             Err(error) => last_error = Some(error),
         }
         if attempt < 4 {
@@ -139,16 +170,22 @@ fn storage_dir() -> PathBuf {
         .join(RID.trim_start_matches("rad:"))
 }
 
-fn connect_seed(rad: &Path, env: &[(&str, String)]) {
-    let mut connect = host::env_command(rad, env);
-    connect.args([
-        "node",
-        "connect",
-        "--timeout",
-        "10s",
-        &format!("{SEED}@hkm0b4ywrts.sn.mynetname.net:8776"),
-    ]);
-    let _ = processes::run(&mut connect, &log_path());
+fn connect_seeds(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) {
+    progress("Conectando ao seed Radicle…");
+    let mut any_connected = false;
+    for endpoint in DIRECT_SEEDS {
+        let mut connect = host::env_command("/usr/bin/timeout", env);
+        connect
+            .args(["-k", "3", "15"])
+            .arg(rad)
+            .args(["node", "connect", "--timeout", "10s", &format!("{SEED}@{endpoint}")]);
+        if processes::run_capture(&mut connect, &log_path()).is_ok() {
+            any_connected = true;
+        }
+    }
+    if !any_connected {
+        progress("Seed direto indisponível; usando a descoberta da rede Radicle…");
+    }
 }
 
 fn storage_ready(storage: &Path) -> bool {
@@ -159,21 +196,31 @@ fn storage_ready(storage: &Path) -> bool {
             .unwrap_or(false)
 }
 
+fn signed_refs_ready(rad: &Path, env: &[(&str, String)]) -> bool {
+    let mut inspect = host::env_command("/usr/bin/timeout", env);
+    inspect
+        .args(["-k", "3", "10"])
+        .arg(rad)
+        .args(["inspect", "--sigrefs", RID]);
+    processes::output(&mut inspect)
+        .map(|text| text.contains(pengvin_fallback::DELEGATE_NID))
+        .unwrap_or(false)
+}
+
 fn sync_repository(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) -> Result<()> {
     let storage = storage_dir();
-    if storage_ready(&storage) {
+    if storage_ready(&storage) || signed_refs_ready(rad, env) {
         return Ok(());
     }
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + Duration::from_secs(90);
     let mut attempt = 0u32;
     loop {
         attempt += 1;
         progress(&format!(
-            "Sincronizando com a rede Radicle (tentativa {attempt})…"
+            "Sincronizando o PengVIn pela rede Radicle (tentativa {attempt})…"
         ));
-        // Bound each attempt so a stuck control socket cannot block forever.
         let mut sync = host::env_command("/usr/bin/timeout", env);
-        sync.args(["-k", "3", "60"])
+        sync.args(["-k", "3", "45"])
             .arg(rad)
             .args(["sync", "--fetch", "--replicas", "1"]);
         if attempt > 1 {
@@ -181,13 +228,13 @@ fn sync_repository(rad: &Path, env: &[(&str, String)], progress: &dyn Fn(&str)) 
         }
         sync.args([
             "--timeout",
-            "10s",
+            "30s",
             "--signed-refs-feature-level",
             "parent",
             RID,
         ]);
-        let _ = processes::run(&mut sync, &log_path());
-        if storage_ready(&storage) {
+        let _ = processes::run_capture(&mut sync, &log_path());
+        if storage_ready(&storage) || signed_refs_ready(rad, env) {
             return Ok(());
         }
         if Instant::now() >= deadline {
@@ -218,7 +265,37 @@ fn clean_destination(dest: &Path) -> Result<()> {
     }
 }
 
-fn clone_source(
+fn clone_from_verified_storage(
+    storage: &Path,
+    dest: &Path,
+    progress: &dyn Fn(&str),
+) -> Result<()> {
+    clean_destination(dest)?;
+    progress("Preparando o código-fonte do PengVIn a partir do repositório verificado…");
+    let env = vec![
+        ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+        ("GIT_CONFIG_SYSTEM", "/dev/null".into()),
+        ("GIT_TERMINAL_PROMPT", "0".into()),
+        ("GIT_ASKPASS", String::new()),
+        ("SSH_ASKPASS", String::new()),
+        ("SSH_ASKPASS_REQUIRE", "never".into()),
+    ];
+    let mut clone = host::env_command("/usr/bin/timeout", &env);
+    clone
+        .args(["-k", "3", "120", "/usr/bin/git", "clone", "--"])
+        .arg(storage)
+        .arg(dest);
+    processes::run_capture(&mut clone, &log_path())
+        .map_err(|error| LauncherError::Validation(format!("Clone local falhou: {error}")))?;
+    if !dest.join("install.sh").is_file() {
+        return Err(LauncherError::Validation(
+            "Checkout do PengVIn não contém install.sh".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn clone_via_radicle(
     rad: &Path,
     env: &[(&str, String)],
     dest: &Path,
@@ -226,8 +303,10 @@ fn clone_source(
 ) -> Result<()> {
     clean_destination(dest)?;
     progress("Baixando PengVIn pelo Radicle (pode demorar)");
-    let mut clone = host::env_command(rad, env);
+    let mut clone = host::env_command("/usr/bin/timeout", env);
     clone
+        .args(["-k", "3", "180"])
+        .arg(rad)
         .args([
             "clone",
             "--seed",
@@ -241,7 +320,7 @@ fn clone_source(
             RID,
         ])
         .arg(dest);
-    processes::run(&mut clone, &log_path())?;
+    processes::run_capture(&mut clone, &log_path())?;
     if !dest.join("install.sh").is_file() {
         return Err(LauncherError::Validation(
             "Checkout do PengVIn não contém install.sh".into(),
@@ -262,35 +341,58 @@ fn ensure_source(progress: &dyn Fn(&str)) -> Result<PathBuf> {
         .parent()
         .ok_or_else(|| LauncherError::Validation("Destino do PengVIn inválido".into()))?;
     fs::create_dir_all(parent).map_err(|e| LauncherError::io(parent, e))?;
+
+    let storage = storage_dir();
     let env = rad_env()?;
     let rad = rad_path()?;
-    ensure_seed_policy(&rad, &env)?;
-    connect_seed(&rad, &env);
-    let mut last_error = None;
-    for attempt in 1..=3 {
-        if attempt > 1 {
-            progress(&format!(
-                "Tentando baixar o PengVIn novamente ({attempt}/3)…"
-            ));
-        }
-        if let Err(error) = sync_repository(&rad, &env, progress) {
-            last_error = Some(error);
-            continue;
-        }
-        match clone_source(&rad, &env, &dest, progress) {
-            Ok(()) => return Ok(dest),
-            Err(error) => {
-                last_error = Some(error);
-                std::thread::sleep(Duration::from_secs(3));
+
+    // Try P2P Radicle first if node comes up cleanly.
+    let radicle_error = match ensure_radicle_node(progress) {
+        Ok(()) => {
+            if let Err(error) = ensure_seed_policy(&rad, &env) {
+                Some(error)
+            } else {
+                connect_seeds(&rad, &env, progress);
+                match sync_repository(&rad, &env, progress) {
+                    Ok(()) => match clone_via_radicle(&rad, &env, &dest, progress) {
+                        Ok(()) => return Ok(dest),
+                        Err(error) => {
+                            if storage_ready(&storage)
+                                && clone_from_verified_storage(&storage, &dest, progress).is_ok()
+                            {
+                                return Ok(dest);
+                            }
+                            Some(error)
+                        }
+                    },
+                    Err(error) => Some(error),
+                }
             }
         }
+        Err(error) => Some(error),
+    };
+
+    // Automatic verified HTTPS fallback (Ed25519 + anchor commit verification).
+    progress("Sincronização P2P não concluiu; tentando fonte assinada via HTTPS…");
+    match pengvin_fallback::fetch_verified_storage(&storage, &log_path(), progress) {
+        Ok(verified_storage) => {
+            if !storage_ready(&verified_storage) {
+                return Err(LauncherError::Validation(
+                    "O fallback HTTPS baixou dados, mas o armazenamento verificado do PengVIn ficou incompleto".into(),
+                ));
+            }
+            clone_from_verified_storage(&verified_storage, &dest, progress)?;
+            Ok(dest)
+        }
+        Err(https_error) => {
+            let p2p_detail = radicle_error
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "indisponível".into());
+            Err(LauncherError::Validation(format!(
+                "Não foi possível obter o PengVIn pelo Radicle ({p2p_detail}); o fallback HTTPS verificado também falhou: {https_error}"
+            )))
+        }
     }
-    Err(last_error.unwrap_or_else(|| {
-        LauncherError::Validation(format!(
-            "Não foi possível baixar o PengVIn pelo Radicle; veja {}",
-            log_path().display()
-        ))
-    }))
 }
 
 impl DependencyProvider for PengVin {
@@ -336,7 +438,7 @@ impl PortAdapter for PengVin {
             return Ok("PengVIn já está instalado".into());
         }
         dependencies::ensure(self, ctx.authorized, progress)?;
-        ensure_radicle_identity(progress)?;
+        ensure_radicle_profile(progress)?;
         let source = ensure_source(progress)?;
         progress("Executando o instalador oficial do PengVIn (pode demorar bastante)");
         let mut env = tools::tool_env()?;
