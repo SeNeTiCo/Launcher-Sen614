@@ -7,9 +7,16 @@ use std::{
 
 use sen614_core::error::{LauncherError, Result};
 
-/// Accepts the data root, its title directory, its saves directory, the
-/// `0009000000000001` slot directory, or any folder inside that slot tree.
-/// Returns the data root because the games append `<TITLE_ID>/saves` itself.
+/// Accepts any reasonable save folder layout:
+/// - Native data root, `<TITLE_ID>`, `<TITLE_ID>/saves`, `<TITLE_ID>/saves/0009000000000001`,
+///   or any subfolder inside that slot tree;
+/// - Game folder containing `data/<TITLE_ID>/saves/0009000000000001` (or `game/data/...`);
+/// - Direct slot variations without `saves/` or without `<TITLE_ID>/`, such as
+///   `<TITLE_ID>/0009000000000001`, `<backup>/saves/0009000000000001`, or `0009000000000001`
+///   directly (or a subfolder inside `0009000000000001`).
+///
+/// Returns the native data root when a `<root>/<TITLE_ID>/saves/0009000000000001` layout
+/// exists, or the canonical `0009000000000001` slot directory for direct slot variations.
 pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
     let selected =
         fs::canonicalize(selected).map_err(|error| LauncherError::io(selected, error))?;
@@ -22,15 +29,138 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
         ));
     }
     let title = format!("{title_id:08X}");
-    let root = root_candidate(&selected, &title)
-        .ok_or_else(|| LauncherError::Validation("Pasta de dados do save ausente".into()))?;
-    let user = root.join(&title).join("saves/0009000000000001");
-    if !user.is_dir() {
+    let mut found_slot_dir = false;
+
+    for root in native_root_candidates(&selected, &title) {
+        if let Some(slot) = find_native_slot(&root, &title) {
+            found_slot_dir = true;
+            if has_valid_save(&slot)? {
+                return Ok(root);
+            }
+        }
+    }
+
+    for slot in direct_slot_candidates(&selected, &title) {
+        if !slot.is_dir() || belongs_to_other_title(&slot, &title) {
+            continue;
+        }
+        found_slot_dir = true;
+        if has_valid_save(&slot)? {
+            return Ok(slot);
+        }
+    }
+
+    if !found_slot_dir {
         return Err(LauncherError::Validation(format!(
-            "Selecione a pasta de saves do jogo (a pasta {title}, a pasta saves ou a pasta 0009000000000001)"
+            "Selecione a pasta de saves do jogo (a pasta data, {title}, saves ou 0009000000000001)"
         )));
     }
-    for provider in directories(&user)? {
+    Err(LauncherError::Validation(
+        "Nenhum save XMEM válido encontrado para este jogo. Preserve toda a estrutura da pasta saves, incluindo manifest e os arquivos de dados.".into(),
+    ))
+}
+
+fn find_child_ci(parent: &Path, expected: &str) -> Option<PathBuf> {
+    let direct = parent.join(expected);
+    if direct.is_dir() {
+        return Some(direct);
+    }
+    let entries = fs::read_dir(parent).ok()?;
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            return Some(entry.path());
+        }
+    }
+    None
+}
+
+fn find_native_slot(root: &Path, title: &str) -> Option<PathBuf> {
+    let title_dir = find_child_ci(root, title)?;
+    let saves_dir = find_child_ci(&title_dir, "saves")?;
+    let slot = saves_dir.join("0009000000000001");
+    slot.is_dir().then_some(slot)
+}
+
+fn push_unique(list: &mut Vec<PathBuf>, path: PathBuf) {
+    if !list.contains(&path) {
+        list.push(path);
+    }
+}
+
+fn native_root_candidates(selected: &Path, title: &str) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for ancestor in selected.ancestors() {
+        if ancestor
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case(title))
+        {
+            let in_saves = find_child_ci(ancestor, "saves")
+                .is_some_and(|saves| selected.starts_with(&saves));
+            if (selected == ancestor || in_saves)
+                && let Some(parent) = ancestor.parent()
+            {
+                push_unique(&mut candidates, parent.to_path_buf());
+            }
+        }
+    }
+    push_unique(&mut candidates, selected.to_path_buf());
+    if let Some(data_dir) = find_child_ci(selected, "data") {
+        push_unique(&mut candidates, data_dir);
+    }
+    if let Some(game_dir) = find_child_ci(selected, "game")
+        && let Some(data_dir) = find_child_ci(&game_dir, "data")
+    {
+        push_unique(&mut candidates, data_dir);
+    }
+    candidates
+}
+
+fn direct_slot_candidates(selected: &Path, title: &str) -> Vec<PathBuf> {
+    const SLOT: &str = "0009000000000001";
+    let mut candidates = Vec::new();
+    for ancestor in selected.ancestors() {
+        if ancestor.file_name().and_then(|name| name.to_str()) == Some(SLOT) {
+            push_unique(&mut candidates, ancestor.to_path_buf());
+        }
+    }
+    push_unique(&mut candidates, selected.join(SLOT));
+    if let Some(saves_dir) = find_child_ci(selected, "saves") {
+        push_unique(&mut candidates, saves_dir.join(SLOT));
+    }
+    if let Some(title_dir) = find_child_ci(selected, title) {
+        push_unique(&mut candidates, title_dir.join(SLOT));
+    }
+    if let Some(data_dir) = find_child_ci(selected, "data")
+        && let Some(title_dir) = find_child_ci(&data_dir, title)
+    {
+        push_unique(&mut candidates, title_dir.join(SLOT));
+    }
+    candidates
+}
+
+fn is_hex_title_id(name: &str) -> bool {
+    name.len() == 8 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn belongs_to_other_title(slot: &Path, title: &str) -> bool {
+    for ancestor in slot.ancestors().skip(1).take(3) {
+        if let Some(name) = ancestor.file_name().and_then(|name| name.to_str())
+            && is_hex_title_id(name)
+        {
+            return !name.eq_ignore_ascii_case(title);
+        }
+    }
+    false
+}
+
+fn has_valid_save(user: &Path) -> Result<bool> {
+    for provider in directories(user)? {
         for container in directories(&provider)? {
             if !container
                 .file_name()
@@ -44,7 +174,7 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
                     if entry.file_type().is_ok_and(|kind| kind.is_file())
                         && !name.to_string_lossy().contains('.')
                     {
-                        return Ok(root);
+                        return Ok(true);
                     }
                 }
             }
@@ -56,27 +186,12 @@ pub fn validate(selected: &Path, title_id: u32) -> Result<PathBuf> {
                     .is_some_and(|number| number > 0 && name == format!("v{number}"))
                     && valid_version(&version)?
                 {
-                    return Ok(root);
+                    return Ok(true);
                 }
             }
         }
     }
-    Err(LauncherError::Validation(
-        "Nenhum save XMEM válido encontrado para este jogo. Preserve toda a estrutura da pasta saves, incluindo manifest e os arquivos de dados.".into(),
-    ))
-}
-
-fn root_candidate(selected: &Path, title: &str) -> Option<PathBuf> {
-    for ancestor in selected.ancestors() {
-        if ancestor.file_name().and_then(|name| name.to_str()) != Some(title) {
-            continue;
-        }
-        let saves = ancestor.join("saves");
-        if selected == ancestor || selected.starts_with(&saves) {
-            return ancestor.parent().map(Path::to_path_buf);
-        }
-    }
-    Some(selected.to_path_buf())
+    Ok(false)
 }
 
 fn directories(path: &Path) -> Result<Vec<PathBuf>> {
@@ -174,6 +289,61 @@ mod tests {
         fs::create_dir_all(&container).unwrap();
         fs::write(container.join("progress"), "legacy-save").unwrap();
         assert_eq!(validate(&root, 0x7952_987A).unwrap(), root);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn accepts_game_data_and_direct_slot_variations() {
+        let root = temporary("variations");
+        let game_data = root.join("game/data");
+        let version = game_data.join("7952987A/saves/0009000000000001/default/slot~abcd/v1");
+        fs::create_dir_all(&version).unwrap();
+        let mut manifest = Vec::new();
+        for name in ["slot", "Slot", "progress"] {
+            manifest.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            manifest.extend_from_slice(name.as_bytes());
+        }
+        fs::write(version.join("manifest"), &manifest).unwrap();
+        fs::write(version.join("0"), "existing-save").unwrap();
+
+        for selected in [
+            root.clone(),
+            root.join("game"),
+            game_data.clone(),
+            game_data.join("7952987A"),
+        ] {
+            assert_eq!(validate(&selected, 0x7952_987A).unwrap(), game_data);
+        }
+
+        // Direct slot without intermediate `saves/` directory: 7952987A/0009000000000001
+        let no_saves_slot = root.join("no_saves/7952987A/0009000000000001");
+        let no_saves_v1 = no_saves_slot.join("default/slot~abcd/v1");
+        fs::create_dir_all(&no_saves_v1).unwrap();
+        fs::write(no_saves_v1.join("manifest"), &manifest).unwrap();
+        fs::write(no_saves_v1.join("0"), "existing-save").unwrap();
+        for selected in [
+            root.join("no_saves/7952987A"),
+            no_saves_slot.clone(),
+            no_saves_v1.clone(),
+        ] {
+            assert_eq!(validate(&selected, 0x7952_987A).unwrap(), no_saves_slot);
+        }
+        assert!(validate(&no_saves_slot, 0x1234_5678).is_err());
+
+        // Backup folder without title ID parent: backup/saves/0009000000000001
+        let backup_slot = root.join("backup/saves/0009000000000001");
+        let backup_v1 = backup_slot.join("default/slot~abcd/v1");
+        fs::create_dir_all(&backup_v1).unwrap();
+        fs::write(backup_v1.join("manifest"), &manifest).unwrap();
+        fs::write(backup_v1.join("0"), "existing-save").unwrap();
+        for selected in [
+            root.join("backup"),
+            root.join("backup/saves"),
+            backup_slot.clone(),
+        ] {
+            assert_eq!(validate(&selected, 0x7952_987A).unwrap(), backup_slot);
+        }
+
         fs::remove_dir_all(&root).unwrap();
     }
 }

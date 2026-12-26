@@ -396,9 +396,9 @@ pub(crate) fn check_separate(package: &Path, game: &Path) -> Result<()> {
 pub(crate) fn check_save_separate(save: &Path, game: &Path) -> Result<()> {
     let save = canonical_or_raw(save);
     let game = canonical_or_raw(game);
-    if save.starts_with(&game) || game.starts_with(&save) {
+    if game.starts_with(&save) {
         return Err(LauncherError::Validation(
-            "A pasta de saves do larp-more-better precisa ficar separada dos arquivos do jogo"
+            "A pasta de saves não pode ser a pasta raiz do jogo nem conter os arquivos do jogo"
                 .into(),
         ));
     }
@@ -655,7 +655,9 @@ with zipfile.ZipFile(sys.argv[2], "w") as z:
 
     #[test]
     fn custom_save_must_stay_separate_from_game() {
-        assert!(check_save_separate(Path::new("/games/LMB"), Path::new("/games")).is_err());
+        assert!(check_save_separate(Path::new("/games"), Path::new("/games")).is_err());
+        assert!(check_save_separate(Path::new("/games"), Path::new("/games/game")).is_err());
+        assert!(check_save_separate(Path::new("/games/game/data"), Path::new("/games/game")).is_ok());
         assert!(check_save_separate(Path::new("/home/a/LMB"), Path::new("/games")).is_ok());
         assert!(check_separate(Path::new("/games/LMB"), Path::new("/games")).is_err());
         assert!(check_separate(Path::new("/home/a/LMB"), Path::new("/games")).is_ok());

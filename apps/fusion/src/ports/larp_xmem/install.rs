@@ -431,6 +431,18 @@ fn check_separate(package: &Path, game: &Path) -> Result<()> {
     Ok(())
 }
 
+fn check_save_separate(save: &Path, game: &Path) -> Result<()> {
+    let save = canonical_or_raw(save);
+    let game = canonical_or_raw(game);
+    if game.starts_with(&save) {
+        return Err(LauncherError::Validation(
+            "A pasta de saves não pode ser a pasta raiz do jogo nem conter os arquivos do jogo"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn select_manual(path: &Path) -> Result<PathBuf> {
     let Some((xmem_root, _)) = xmem_context()? else {
         return Err(LauncherError::Validation(
@@ -474,7 +486,7 @@ pub fn select_save(path: &Path) -> Result<PathBuf> {
     })?;
     let game = crate::ports::xmem::game::validate(&game_dir)?;
     let save = saves::validate(path, game.title_id)?;
-    check_separate(&save, &game.directory)?;
+    check_save_separate(&save, &game.directory)?;
     let mut config = contract::load_configuration(&xmem_root)?;
     config.save_directory = Some(save.clone());
     contract::save_configuration(&xmem_root, &config)?;
@@ -552,7 +564,7 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     let save = if larp_config.save_directory.is_some() {
         let selected = contract::selected_save(&xmem_root)?;
         let validated = saves::validate(&selected, game.title_id)?;
-        check_separate(&validated, &game.directory)?;
+        check_save_separate(&validated, &game.directory)?;
         validated
     } else {
         contract::selected_save(&xmem_root)?

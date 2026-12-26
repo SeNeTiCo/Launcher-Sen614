@@ -32,6 +32,22 @@ fi
 mkdir -p "$state"/{home,cache,data,logs,run}
 mkdir -p "$saves"
 chmod 700 "$state/run"
+
+save_binds=(--bind "$saves" /saves)
+if [[ "$(basename -- "$saves")" == "0009000000000001" ]]; then
+    save_title="7952987A"
+    for entry in "$saves"/00000000-0000-0000-0000-0000????????; do
+        if [[ -d "$entry" ]]; then
+            base=$(basename -- "$entry")
+            save_title="${base: -8}"
+            save_title="${save_title^^}"
+            break
+        fi
+    done
+    mkdir -p "$state/data/$save_title/saves/0009000000000001"
+    save_binds=(--bind "$state/data" /saves
+                --bind "$saves" "/saves/$save_title/saves/0009000000000001")
+fi
 python3 -I - "$mesa" "$state/radv.json" <<'PYTHON'
 import json, pathlib, sys
 source = pathlib.Path(sys.argv[1]) / "share/vulkan/icd.d/radeon_icd.x86_64.json"
@@ -76,7 +92,7 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
     --dev-bind /dev/dri/renderD128 /dev/dri/renderD128 \
     --ro-bind "$game" /game --ro-bind "$proton" /proton \
     --ro-bind "$package" /port --ro-bind "$compiler" /d3dcompiler_47.dll \
-    --bind "$state" /state --bind "$saves" /saves --ro-bind "$mesa" /xmem-mesa --setenv VK_DRIVER_FILES /state/radv.json "${display_binds[@]}" "${audio[@]}" "${controller[@]}" \
+    --bind "$state" /state "${save_binds[@]}" --ro-bind "$mesa" /xmem-mesa --setenv VK_DRIVER_FILES /state/radv.json "${display_binds[@]}" "${audio[@]}" "${controller[@]}" \
     --setenv HOME /state/home --setenv PATH /usr/bin:/bin \
     --setenv XDG_CONFIG_HOME /state/home/.config --setenv XDG_DATA_HOME /state/home/.local/share \
     --setenv XDG_CACHE_HOME /state/cache --setenv XDG_RUNTIME_DIR /state/run \
