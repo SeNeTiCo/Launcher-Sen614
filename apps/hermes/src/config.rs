@@ -20,6 +20,7 @@ pub struct LauncherConfig {
     pub language: crate::i18n::Language,
     pub auto_update: bool,
     pub last_update_check: Option<u64>,
+    pub data_directory: Option<PathBuf>,
 }
 
 impl Default for LauncherConfig {
@@ -29,6 +30,7 @@ impl Default for LauncherConfig {
             language: crate::i18n::Language::default(),
             auto_update: true,
             last_update_check: None,
+            data_directory: None,
         }
     }
 }
@@ -40,6 +42,15 @@ impl LauncherConfig {
                 found: self.schema_version,
                 expected: CONFIG_SCHEMA_VERSION,
             });
+        }
+        if self
+            .data_directory
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(LauncherError::Validation(
+                "A pasta de dados precisa ser um caminho absoluto.".into(),
+            ));
         }
         Ok(())
     }
@@ -98,4 +109,21 @@ impl ConfigStore {
         let text = config.to_toml()?;
         crate::services::storage::write_text(Path::new(&self.path), &text)
     }
+}
+
+pub fn apply_runtime_paths(config: &LauncherConfig) {
+    crate::services::paths::set_data_root(config.data_directory.clone());
+}
+
+pub fn set_data_directory(path: Option<&Path>) -> Result<LauncherConfig> {
+    let store = ConfigStore::new(crate::services::paths::config_path());
+    let mut config = store.load()?;
+    config.data_directory = match path {
+        Some(dir) => Some(crate::services::data_dir::validate(dir)?),
+        None => None,
+    };
+    config.validate()?;
+    store.save(&config)?;
+    apply_runtime_paths(&config);
+    Ok(config)
 }

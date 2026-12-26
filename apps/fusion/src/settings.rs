@@ -8,11 +8,16 @@ use crate::{
     ports::xmem,
 };
 
+pub fn apply_runtime_paths(config: &FusionConfig) {
+    paths::configure(config.data_directory.clone());
+}
+
 /// Loads the global Fusion configuration and migrates the legacy per-Xmem
 /// game directory once, without rewriting the old Xmem/v1 configuration.
 pub fn load() -> Result<FusionConfig> {
     let config_path = paths::config_path();
     let mut config = config::load_or_init(&config_path)?;
+    apply_runtime_paths(&config);
     if config.game_directory.is_none()
         && let Some(game_directory) = legacy_game_directory()
     {
@@ -60,6 +65,18 @@ pub fn set_game_directory(path: &Path) -> Result<(xmem::Game, FusionConfig)> {
     config.validate()?;
     config::save(&paths::config_path(), &config)?;
     Ok((game, config))
+}
+
+pub fn set_data_directory(path: Option<&Path>) -> Result<FusionConfig> {
+    let mut config = load()?;
+    config.data_directory = match path {
+        Some(dir) => Some(sen614_core::services::data_dir::validate(dir)?),
+        None => None,
+    };
+    config.validate()?;
+    config::save(&paths::config_path(), &config)?;
+    apply_runtime_paths(&config);
+    Ok(config)
 }
 
 #[cfg(test)]

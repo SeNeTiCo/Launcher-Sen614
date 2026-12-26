@@ -119,6 +119,7 @@ impl Default for App {
     fn default() -> Self {
         let ports = ports::catalog();
         let config = store().load().unwrap_or_default();
+        crate::config::apply_runtime_paths(&config);
         let port_status = ports.first().and_then(|port| port.status().ok());
         let mut app = Self {
             legal_page: None,

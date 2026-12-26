@@ -17,6 +17,7 @@ pub struct FusionConfig {
     pub schema_version: u32,
     pub language: crate::i18n::Language,
     pub game_directory: Option<PathBuf>,
+    pub data_directory: Option<PathBuf>,
 }
 
 impl Default for FusionConfig {
@@ -25,6 +26,7 @@ impl Default for FusionConfig {
             schema_version: FUSION_CONFIG_SCHEMA_VERSION,
             language: crate::i18n::Language::default(),
             game_directory: None,
+            data_directory: None,
         }
     }
 }
@@ -44,6 +46,15 @@ impl FusionConfig {
         {
             return Err(LauncherError::Validation(
                 "A pasta do jogo precisa ser um caminho absoluto.".into(),
+            ));
+        }
+        if self
+            .data_directory
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(LauncherError::Validation(
+                "A pasta de dados precisa ser um caminho absoluto.".into(),
             ));
         }
         Ok(())
@@ -128,6 +139,7 @@ mod tests {
             schema_version: 1,
             language: crate::i18n::Language::Portuguese,
             game_directory: Some(PathBuf::from("/games/gta")),
+            data_directory: None,
         };
         save(&path, &config).unwrap();
         assert_eq!(load(&path).unwrap(), config);

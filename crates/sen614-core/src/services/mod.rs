@@ -1,4 +1,6 @@
+pub mod data_dir;
 pub mod downloads;
+pub mod folder_picker;
 pub mod host;
 pub mod logs;
 pub mod packages;
