@@ -19,12 +19,12 @@ use super::{
 
 const ICD: &str = "share/vulkan/icd.d/radeon_icd.x86_64.json";
 const RADV_LIB: &str = "lib64/libvulkan_radeon.so";
-const D3DCOMPILER_CAB_URL: &str = "https://download.microsoft.com/download/B/0/C/B0C80BA3-8AD6-4958-810B-6882485230B5/standalonesdk/Installers/61d57a7a82309cd161a854a6f4619e52.cab";
-const D3DCOMPILER_CAB_SHA256: &str =
-    "f736e161547095bb8d98c636b85fdfeb4070fefeee3c3745db3ce88f6eb1d9de";
-const D3DCOMPILER_CAB_ENTRY: &str = "fil3585cb2ea5db13cc0838f8d06b5c9679";
+const D3DCOMPILER_PKG_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/10.0.22621.755/microsoft.windows.sdk.cpp.10.0.22621.755.nupkg";
+const D3DCOMPILER_PKG_SHA256: &str =
+    "c3d1ddffcbde4a02eafc21281b95f47fc92940ddda67cbb67e3c7ae18b3136bc";
+const D3DCOMPILER_PKG_ENTRY: &str = "c/Redist/D3D/x64/d3dcompiler_47.dll";
 const D3DCOMPILER_DLL_SHA256: &str =
-    "e994847e01a6f1e4cbdc5a864616ac262f67ee4f14db194984661a8d927ab7f4";
+    "7353f25dc5cf84d09894e3e0461cef0e56799adbc617fce37620ca67240b547d";
 
 /// Independent Fusion shared runtime root used when Xmem is not installed.
 pub fn shared_root() -> PathBuf {
@@ -263,24 +263,8 @@ fn ensure_system_radv(root: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-fn find_7z() -> Result<PathBuf> {
-    for candidate in ["/usr/bin/7z", "/usr/bin/7zz", "/usr/bin/7za"] {
-        if host::command("/usr/bin/test")
-            .args(["-x", candidate])
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            return Ok(PathBuf::from(candidate));
-        }
-    }
-    Err(LauncherError::Validation(
-        "Ferramenta 7zip (7z) ausente para extrair d3dcompiler_47.dll".into(),
-    ))
-}
-
-/// Ensures native x64 Microsoft `d3dcompiler_47.dll` is present under
-/// `root/dlls/d3dcompiler_47.dll` (required for HLSL SM5.0 ray-tracing passes
-/// that Wine's builtin vkd3d-shader cannot compile).
+/// Ensures native x64 Microsoft Windows 11 SDK `d3dcompiler_47.dll` (SM 5.1)
+/// is present under `root/dlls/d3dcompiler_47.dll`.
 pub fn ensure_d3dcompiler(root: &Path, progress: &dyn Fn(&str), log: &Path) -> Result<PathBuf> {
     let xmem_path = root
         .join("versions")
@@ -298,29 +282,30 @@ pub fn ensure_d3dcompiler(root: &Path, progress: &dyn Fn(&str), log: &Path) -> R
     {
         return Ok(target);
     }
-    progress("Baixando d3dcompiler_47.dll nativa oficial da Microsoft");
+    progress("Baixando d3dcompiler_47.dll (Windows 11 SDK oficial da Microsoft)");
     let downloads_dir = root.join("downloads");
     fs::create_dir_all(&downloads_dir).map_err(|error| LauncherError::io(&downloads_dir, error))?;
-    let cab = downloads_dir.join("d3dcompiler_47-x64.cab");
+    let pkg = downloads_dir.join("microsoft-windows-sdk-cpp-10.0.22621.755.nupkg");
     downloads::fetch(
-        D3DCOMPILER_CAB_URL,
-        &cab,
-        &Digest::Sha256(D3DCOMPILER_CAB_SHA256.into()),
+        D3DCOMPILER_PKG_URL,
+        &pkg,
+        &Digest::Sha256(D3DCOMPILER_PKG_SHA256.into()),
         log,
     )?;
-    let seven_z = find_7z()?;
     let staging = dll_dir.join(format!(".staging-d3dc-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging).map_err(|error| LauncherError::io(&staging, error))?;
     let outcome: Result<()> = (|| {
         processes::run(
-            host::command(&seven_z)
-                .args(["e", "-y", &format!("-o{}", staging.display())])
-                .arg(&cab)
-                .arg(D3DCOMPILER_CAB_ENTRY),
+            host::command("/usr/bin/unzip")
+                .args(["-j", "-o"])
+                .arg(&pkg)
+                .arg(D3DCOMPILER_PKG_ENTRY)
+                .arg("-d")
+                .arg(&staging),
             log,
         )?;
-        let extracted = staging.join(D3DCOMPILER_CAB_ENTRY);
+        let extracted = staging.join("d3dcompiler_47.dll");
         if !extracted.is_file() {
             return Err(LauncherError::Validation(
                 "d3dcompiler_47.dll não encontrada após extração".into(),
@@ -336,6 +321,7 @@ pub fn ensure_d3dcompiler(root: &Path, progress: &dyn Fn(&str), log: &Path) -> R
         Ok(())
     })();
     let _ = fs::remove_dir_all(&staging);
+    let _ = fs::remove_file(&pkg);
     outcome?;
     Ok(target)
 }
