@@ -34,10 +34,10 @@ enum Tab {
 }
 
 impl Tab {
-    const PORTS: [Self; 3] = [Self::Xmem, Self::LarpXmem, Self::LarpMoreBetter];
+    const PORTS: [Self; 1] = [Self::LarpMoreBetter];
 
     fn is_port(self) -> bool {
-        matches!(self, Self::Xmem | Self::LarpXmem | Self::LarpMoreBetter)
+        matches!(self, Self::LarpMoreBetter)
     }
 
     fn step(self, action: input::NavAction) -> Self {
@@ -248,8 +248,8 @@ impl Default for FusionApp {
             music_enabled: true,
             language,
             transition: transition::Transition::default(),
-            tab: Tab::Xmem,
-            last_port: Tab::Xmem,
+            tab: Tab::LarpMoreBetter,
+            last_port: Tab::LarpMoreBetter,
             config_open: false,
             log_open: false,
             window_focused: true,
@@ -2264,10 +2264,14 @@ impl FusionApp {
     }
 
     fn view_port_cover(&self, idle: bool, frame: transition::Frame) -> Element<'_, Message> {
+        let cover = cover::cover_image_animated(Length::Fixed(315.0), Length::Fixed(420.0), frame);
+        if Tab::PORTS.len() <= 1 {
+            return cover;
+        }
         row![
             nav_arrow("chevron-left", input::NavAction::Left, idle),
             Space::new().width(26),
-            cover::cover_image_animated(Length::Fixed(315.0), Length::Fixed(420.0), frame),
+            cover,
             Space::new().width(26),
             nav_arrow("chevron-right", input::NavAction::Right, idle),
         ]
@@ -3830,13 +3834,14 @@ mod tests {
     fn background_window_ignores_controller_navigation() {
         let mut app = FusionApp {
             window_focused: false,
+            config_open: true,
             ..FusionApp::default()
         };
-        let _ = app.update(Message::Nav(input::NavAction::Right));
-        assert_eq!(app.tab, Tab::Xmem);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(app.config_open);
         let _ = app.update(Message::WindowFocus(true));
-        let _ = app.update(Message::Nav(input::NavAction::Right));
-        assert_eq!(app.tab, Tab::LarpXmem);
+        let _ = app.update(Message::Nav(input::NavAction::Back));
+        assert!(!app.config_open);
     }
 
     #[test]
@@ -3857,35 +3862,33 @@ mod tests {
 
     #[test]
     fn ports_cycle_with_wraparound() {
-        assert_eq!(Tab::Xmem.step(input::NavAction::Right), Tab::LarpXmem);
         assert_eq!(
-            Tab::LarpXmem.step(input::NavAction::Right),
+            Tab::LarpMoreBetter.step(input::NavAction::Right),
             Tab::LarpMoreBetter
         );
-        assert_eq!(Tab::LarpMoreBetter.step(input::NavAction::Right), Tab::Xmem);
-        assert_eq!(Tab::Xmem.step(input::NavAction::Left), Tab::LarpMoreBetter);
+        assert_eq!(
+            Tab::LarpMoreBetter.step(input::NavAction::Left),
+            Tab::LarpMoreBetter
+        );
         assert_eq!(Tab::Preflight.step(input::NavAction::Right), Tab::Preflight);
-        assert_eq!(Tab::Xmem.step(input::NavAction::Confirm), Tab::Xmem);
+        assert_eq!(
+            Tab::LarpMoreBetter.step(input::NavAction::Confirm),
+            Tab::LarpMoreBetter
+        );
     }
 
     #[test]
     fn navigation_switches_ports_and_back_closes_panels_and_preflight() {
         let mut app = FusionApp::default();
-        assert_eq!(app.tab, Tab::Xmem);
-        let _ = app.update(Message::Nav(input::NavAction::Right));
-        assert_eq!(app.tab, Tab::LarpXmem);
-        assert!(app.transition.is_active());
+        assert_eq!(app.tab, Tab::LarpMoreBetter);
         let _ = app.update(Message::Nav(input::NavAction::Right));
         assert_eq!(app.tab, Tab::LarpMoreBetter);
-        let _ = app.update(Message::Nav(input::NavAction::Left));
-        assert_eq!(app.tab, Tab::LarpXmem);
-        let _ = app.update(Message::Nav(input::NavAction::Left));
-        assert_eq!(app.tab, Tab::Xmem);
+        assert!(!app.transition.is_active());
         let _ = app.update(Message::ToggleConfig);
         assert!(app.config_open);
         let _ = app.update(Message::Nav(input::NavAction::Back));
         assert!(!app.config_open);
-        assert_eq!(app.tab, Tab::Xmem);
+        assert_eq!(app.tab, Tab::LarpMoreBetter);
         let _ = app.update(Message::ToggleLog);
         assert!(app.log_open);
         let _ = app.update(Message::Nav(input::NavAction::Back));
@@ -3893,7 +3896,7 @@ mod tests {
         let _ = app.update(Message::SelectTab(Tab::Preflight));
         assert_eq!(app.tab, Tab::Preflight);
         let _ = app.update(Message::Nav(input::NavAction::Back));
-        assert_eq!(app.tab, Tab::Xmem);
+        assert_eq!(app.tab, Tab::LarpMoreBetter);
     }
 
     #[test]
