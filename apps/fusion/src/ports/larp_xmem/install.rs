@@ -559,6 +559,19 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     };
 
     let log_dir = log_dir(&xmem_root)?;
+    if !host::command("/usr/bin/test")
+        .args(["-e", "/lib/ld-linux.so.2"])
+        .status()
+        .is_ok_and(|s| s.success())
+        && !host::command("/usr/bin/test")
+            .args(["-e", "/usr/lib/ld-linux.so.2"])
+            .status()
+            .is_ok_and(|s| s.success())
+    {
+        return Err(LauncherError::Validation(
+            "Biblioteca 32-bit ausente (/lib/ld-linux.so.2, exigida pelo GE-Proton). Instale no terminal: sudo dnf install glibc.i686".into(),
+        ));
+    }
     let log_path = log_dir.join(format!(
         "play-{}-{}.log",
         SystemTime::now()

@@ -255,11 +255,21 @@ impl PackageManager {
         Ok(missing)
     }
 
-    /// Checks whether an installed package provides the requested capability
-    /// (virtual provides, e.g. Fedora's `7zip-standalone` provides `p7zip`).
+    /// Checks whether an installed package matches directly (including
+    /// arch-qualified names like `glibc.i686`) or provides the requested
+    /// capability (virtual provides, e.g. Fedora's `7zip-standalone` -> `p7zip`).
     fn is_provided(&self, package: &str) -> Result<bool> {
         match self {
             Self::Dnf { .. } | Self::Zypper => {
+                let mut direct = host::command("/usr/bin/rpm");
+                direct.args(["-q", "--quiet"]).arg(package);
+                if direct
+                    .status()
+                    .map_err(|e| LauncherError::io("/usr/bin/rpm", e))?
+                    .success()
+                {
+                    return Ok(true);
+                }
                 let mut command = host::command("/usr/bin/rpm");
                 command
                     .args(["-q", "--whatprovides", "--quiet"])
