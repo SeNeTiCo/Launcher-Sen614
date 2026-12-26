@@ -74,7 +74,7 @@ pub fn dependency_plan() -> Result<InstallPlan> {
     dependencies::plan(&LmbDependencies)
 }
 
-fn ensure_dependencies(authorized: bool, progress: &dyn Fn(&str)) -> Result<()> {
+pub fn ensure_dependencies(authorized: bool, progress: &dyn Fn(&str)) -> Result<()> {
     dependencies::ensure(&LmbDependencies, authorized, progress)
 }
 

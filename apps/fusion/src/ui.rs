@@ -94,6 +94,7 @@ struct FusionApp {
     larp_progress: progress::InstallProgress,
     larp_rx: Option<Receiver<LarpEvent>>,
     larp_confirm: Option<(Vec<String>, Vec<String>)>,
+    larp_confirm_play: bool,
     lmb_status: Option<lmb::StatusInfo>,
     lmb_manual_input: String,
     lmb_save_input: String,
@@ -106,6 +107,7 @@ struct FusionApp {
     lmb_progress: progress::InstallProgress,
     lmb_rx: Option<Receiver<LmbEvent>>,
     lmb_confirm: Option<(Vec<String>, Vec<String>)>,
+    lmb_confirm_play: bool,
     picker_busy: bool,
     picker_rx: Option<Receiver<PickerEvent>>,
     manager: ManagerState,
@@ -279,6 +281,7 @@ impl Default for FusionApp {
             larp_progress: progress::InstallProgress::default(),
             larp_rx: None,
             larp_confirm: None,
+            larp_confirm_play: false,
             lmb_status: lmb::status().ok(),
             lmb_manual_input: String::new(),
             lmb_save_input: String::new(),
@@ -291,6 +294,7 @@ impl Default for FusionApp {
             lmb_progress: progress::InstallProgress::default(),
             lmb_rx: None,
             lmb_confirm: None,
+            lmb_confirm_play: false,
             picker_busy: false,
             picker_rx: None,
             manager: ManagerState::default(),
@@ -1431,34 +1435,29 @@ impl FusionApp {
                 Task::none()
             }
             Message::InstallLarp => {
+                self.larp_confirm_play = false;
                 self.start_larp_install(false);
                 Task::none()
             }
             Message::ConfirmLarpInstall => {
                 self.larp_confirm = None;
-                self.start_larp_install(true);
+                let play = std::mem::take(&mut self.larp_confirm_play);
+                if play {
+                    self.start_larp_play(true);
+                } else {
+                    self.start_larp_install(true);
+                }
                 Task::none()
             }
             Message::CancelLarpInstall => {
                 self.larp_confirm = None;
-                self.larp_status_line = "Instalação do larp-xmem cancelada.".into();
+                self.larp_confirm_play = false;
+                self.larp_status_line = "Operação do larp-xmem cancelada.".into();
                 Task::none()
             }
             Message::PlayLarp => {
-                self.start_larp_task(
-                    "larp-xmem em execução (o Fusion aguarda o término)…",
-                    |report, tx| {
-                        let result = match larp::launch(report) {
-                            Ok(outcome) => Ok(format!(
-                                "larp-xmem terminou (sucesso={}). Log: {}",
-                                outcome.success,
-                                outcome.log.display()
-                            )),
-                            Err(error) => Err(error.to_string()),
-                        };
-                        let _ = tx.send(LarpEvent::Done(result));
-                    },
-                );
+                self.larp_confirm_play = true;
+                self.start_larp_play(false);
                 Task::none()
             }
             Message::RollbackLarp => {
@@ -1588,34 +1587,29 @@ impl FusionApp {
                 Task::none()
             }
             Message::InstallLmb => {
+                self.lmb_confirm_play = false;
                 self.start_lmb_install(false);
                 Task::none()
             }
             Message::ConfirmLmbInstall => {
                 self.lmb_confirm = None;
-                self.start_lmb_install(true);
+                let play = std::mem::take(&mut self.lmb_confirm_play);
+                if play {
+                    self.start_lmb_play(true);
+                } else {
+                    self.start_lmb_install(true);
+                }
                 Task::none()
             }
             Message::CancelLmbInstall => {
                 self.lmb_confirm = None;
-                self.lmb_status_line = "Instalação do larp-more-better cancelada.".into();
+                self.lmb_confirm_play = false;
+                self.lmb_status_line = "Operação do larp-more-better cancelada.".into();
                 Task::none()
             }
             Message::PlayLmb => {
-                self.start_lmb_task(
-                    "larp-more-better em execução (o Fusion aguarda o término)…",
-                    |report, tx| {
-                        let result = match lmb::launch(report) {
-                            Ok(outcome) => Ok(format!(
-                                "larp-more-better terminou (sucesso={}). Log: {}",
-                                outcome.success,
-                                outcome.log.display()
-                            )),
-                            Err(error) => Err(error.to_string()),
-                        };
-                        let _ = tx.send(LmbEvent::Done(result));
-                    },
-                );
+                self.lmb_confirm_play = true;
+                self.start_lmb_play(false);
                 Task::none()
             }
             Message::RollbackLmb => {
@@ -1706,6 +1700,102 @@ impl FusionApp {
         .height(Length::Fill)
         .style(theme::app_root)
         .into()
+    }
+
+    fn start_larp_play(&mut self, authorized: bool) {
+        self.start_larp_task(
+            if authorized {
+                "Instalando dependências e iniciando larp-xmem…"
+            } else {
+                "Verificando dependências do larp-xmem…"
+            },
+            move |report, tx| {
+                if !authorized {
+                    match larp::dependency_plan() {
+                        Ok(plan)
+                            if plan.supported
+                                && (!plan.missing_packages.is_empty()
+                                    || !plan.missing_tools.is_empty()) =>
+                        {
+                            let _ = tx.send(LarpEvent::NeedConfirm {
+                                packages: plan.missing_packages,
+                                tools: plan.missing_tools,
+                            });
+                            return;
+                        }
+                        Err(error) => {
+                            let _ = tx.send(LarpEvent::Done(Err(error.to_string())));
+                            return;
+                        }
+                        _ => {}
+                    }
+                } else if let Err(error) = larp::install::ensure_dependencies(true, report) {
+                    let _ = tx.send(LarpEvent::Done(Err(error.to_string())));
+                    return;
+                }
+                let result = match larp::launch(report) {
+                    Ok(outcome) if outcome.success => Ok(format!(
+                        "larp-xmem terminou (sucesso=true). Log: {}",
+                        outcome.log.display()
+                    )),
+                    Ok(outcome) => Err(format!(
+                        "larp-xmem terminou com erro (código {:?}). Log: {}",
+                        outcome.code,
+                        outcome.log.display()
+                    )),
+                    Err(error) => Err(error.to_string()),
+                };
+                let _ = tx.send(LarpEvent::Done(result));
+            },
+        );
+    }
+
+    fn start_lmb_play(&mut self, authorized: bool) {
+        self.start_lmb_task(
+            if authorized {
+                "Instalando dependências e iniciando larp-more-better…"
+            } else {
+                "Verificando dependências do larp-more-better…"
+            },
+            move |report, tx| {
+                if !authorized {
+                    match lmb::dependency_plan() {
+                        Ok(plan)
+                            if plan.supported
+                                && (!plan.missing_packages.is_empty()
+                                    || !plan.missing_tools.is_empty()) =>
+                        {
+                            let _ = tx.send(LmbEvent::NeedConfirm {
+                                packages: plan.missing_packages,
+                                tools: plan.missing_tools,
+                            });
+                            return;
+                        }
+                        Err(error) => {
+                            let _ = tx.send(LmbEvent::Done(Err(error.to_string())));
+                            return;
+                        }
+                        _ => {}
+                    }
+                } else if let Err(error) = lmb::install::ensure_dependencies(true, report) {
+                    let _ = tx.send(LmbEvent::Done(Err(error.to_string())));
+                    return;
+                }
+                let result = match lmb::launch(report) {
+                    Ok(outcome) if outcome.success => Ok(format!(
+                        "larp-more-better terminou (sucesso=true). Log: {}",
+                        outcome.log.display()
+                    )),
+                    Ok(outcome) => Err(format!(
+                        "larp-more-better terminou com erro (código {:?}). Log: {}",
+                        outcome.code,
+                        outcome.log.display()
+                    )),
+                    Err(error) => Err(error.to_string()),
+                };
+                let _ = tx.send(LmbEvent::Done(result));
+            },
+        );
     }
 
     fn start_manager_refresh(&mut self) {

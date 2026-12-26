@@ -80,7 +80,7 @@ pub fn dependency_plan() -> Result<InstallPlan> {
     dependencies::plan(&LarpDependencies)
 }
 
-fn ensure_dependencies(authorized: bool, progress: &dyn Fn(&str)) -> Result<()> {
+pub fn ensure_dependencies(authorized: bool, progress: &dyn Fn(&str)) -> Result<()> {
     dependencies::ensure(&LarpDependencies, authorized, progress)
 }
 
