@@ -176,14 +176,15 @@ pub fn dry_run_lines() -> Result<Vec<String>> {
 pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     let Some((xmem_root, _source)) = larp::install::xmem_context()? else {
         return Err(LauncherError::Validation(
-            "Instale ou adote o Xmem antes de jogar o larp-more-better".into(),
+            "Runtime do Fusion indisponível".into(),
         ));
     };
-    larp::runtime::validate_runtime(&xmem_root)?;
     larp::install::require_idle()?;
     let home = contract::home(&paths::data_root());
     fs::create_dir_all(&home).map_err(|error| LauncherError::io(&home, error))?;
     let _lock = processes::exclusive_lock(&home.join("install.lock"))?;
+    let logs = install::logs_dir()?;
+    larp::runtime::ensure_runtime(&xmem_root, progress, &logs.join("install.log"))?;
     let (package, _version) = installed_package(&home)?;
     let game_dir = crate::settings::game_directory()?.ok_or_else(|| {
         LauncherError::Validation(
@@ -194,7 +195,6 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     check_separate(&package, &game.directory)?;
     let config = contract::load_configuration(&home)?;
     let save_root = resolve_save_root(&home, &config, &game)?;
-    let logs = install::logs_dir()?;
     if !host::command("/usr/bin/test")
         .args(["-e", "/lib/ld-linux.so.2"])
         .status()

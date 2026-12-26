@@ -559,6 +559,7 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     };
 
     let log_dir = log_dir(&xmem_root)?;
+    runtime::ensure_runtime(&xmem_root, progress, &log_dir.join("install.log"))?;
     if !host::command("/usr/bin/test")
         .args(["-e", "/lib/ld-linux.so.2"])
         .status()
