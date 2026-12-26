@@ -2966,20 +2966,12 @@ impl FusionApp {
                 b
             };
             if !manual {
-                let u = button(
-                    container(self.localized_text("Atualizar").size(14))
-                        .width(Length::Fill)
-                        .align_x(Alignment::Center),
+                primary_with_update(
+                    b,
+                    self.translate("Verificar atualização agora"),
+                    idle,
+                    Message::UpdateLmb,
                 )
-                .padding([11, 16])
-                .width(Length::Fixed(360.0))
-                .style(theme::purple_button);
-                let u = if idle {
-                    u.on_press(Message::UpdateLmb)
-                } else {
-                    u
-                };
-                column![b, u].spacing(8).into()
             } else {
                 Element::from(b)
             }
@@ -3216,9 +3208,10 @@ impl FusionApp {
                         .push(row![choose_manual, use_manual].spacing(8));
                     if status.installed && !status.manual {
                         let mut version_actions = row![].spacing(8);
-                        let update_btn = button(self.localized_text("Atualizar").size(13))
-                            .padding([10, 14])
-                            .style(theme::purple_button);
+                        let update_btn =
+                            button(self.localized_text("Verificar atualização agora").size(13))
+                                .padding([10, 14])
+                                .style(theme::purple_button);
                         let update_btn = if idle {
                             update_btn.on_press(Message::UpdateLmb)
                         } else {
@@ -3709,6 +3702,32 @@ fn primary_with_lock<'a>(
     label: String,
 ) -> Element<'a, Message> {
     row![Space::new().width(38), button, abandoned_lock(label),]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+fn primary_with_update<'a>(
+    play: iced::widget::Button<'a, Message>,
+    label: String,
+    enabled: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let refresh = button(icons::icon::<Message>("refresh"))
+        .padding(10)
+        .style(theme::secondary_button);
+    let refresh = if enabled {
+        refresh.on_press(on_press)
+    } else {
+        refresh
+    };
+    let tipped = iced::widget::tooltip(
+        refresh,
+        text(label).size(12).color(theme::TEXT_PRIMARY),
+        iced::widget::tooltip::Position::Top,
+    )
+    .style(theme::card);
+    row![Space::new().width(38), play, tipped]
         .spacing(10)
         .align_y(Alignment::Center)
         .into()
