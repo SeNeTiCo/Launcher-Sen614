@@ -182,6 +182,8 @@ pub struct Configuration {
     /// Optional save root; empty uses home/state/data.
     pub save_directory: Option<PathBuf>,
     pub console: ConsoleProfile,
+    /// Optional flag to skip the game's intro videos (LARP_SKIP_INTRO=1).
+    pub skip_intro: bool,
 }
 
 pub fn load_state(home: &Path) -> Result<State> {

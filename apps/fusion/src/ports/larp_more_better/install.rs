@@ -499,6 +499,16 @@ pub fn set_console(profile: ConsoleProfile) -> Result<Configuration> {
     Ok(config)
 }
 
+pub fn set_skip_intro(enabled: bool) -> Result<Configuration> {
+    let home = home();
+    fs::create_dir_all(&home).map_err(|error| LauncherError::io(&home, error))?;
+    let _lock = processes::exclusive_lock(&home.join("install.lock"))?;
+    let mut config = contract::load_configuration(&home)?;
+    config.skip_intro = enabled;
+    contract::save_configuration(&home, &config)?;
+    Ok(config)
+}
+
 pub fn rollback(progress: &dyn Fn(&str)) -> Result<String> {
     larp::install::require_idle()?;
     let home = home();
@@ -652,6 +662,7 @@ with zipfile.ZipFile(sys.argv[2], "w") as z:
             directory: Some(PathBuf::from("/manual/LarpMoreBetter-0.8.1")),
             save_directory: Some(PathBuf::from("/saves/lmb")),
             console: ConsoleProfile::SeriesS,
+            skip_intro: false,
         };
         contract::save_configuration(&home, &config).unwrap();
         assert_eq!(contract::load_configuration(&home).unwrap(), config);

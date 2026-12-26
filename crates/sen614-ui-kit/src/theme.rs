@@ -220,8 +220,12 @@ pub fn language_menu(_theme: &Theme) -> iced::overlay::menu::Style {
             radius: 10.0.into(),
         },
         text_color: TEXT_PRIMARY,
-        selected_text_color: TEXT_PRIMARY,
-        selected_background: BG_CARD_ALT.into(),
-        shadow: Default::default(),
+        selected_text_color: Color::WHITE,
+        selected_background: Color::from_rgba(0.65, 0.35, 0.98, 0.32).into(),
+        shadow: iced::Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 12.0,
+        },
     }
 }

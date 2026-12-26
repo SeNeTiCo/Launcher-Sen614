@@ -3,21 +3,20 @@ use crate::{
     services::{host, processes},
 };
 use std::{
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 pub const FUSION_BINARY: &str = "sen614-fusion";
 pub const FUSION_APP_ID: &str = "io.github.senetico.Sen614";
-/// Fusion opened from Hermes stays silent so only Hermes' music plays.
-pub const FUSION_NO_MUSIC_ARG: &str = "--no-music";
 
 /// Builds the command used to open Fusion.
 ///
 /// Outside Flatpak, Hermes launches the sibling `sen614-fusion` binary from
 /// the same target directory. Inside Flatpak, it starts a separate Flatpak app
 /// instance of the same package on the host (`--command=sen614-fusion`), so
-/// closing or crashing Hermes does not take Fusion's sandbox/process with it.
+/// closing Hermes does not take Fusion's sandbox/process with it.
 fn launch_command(current_exe: &Path, inside_flatpak: bool) -> Result<Command> {
     if inside_flatpak {
         let mut command = processes::command("/usr/bin/flatpak-spawn");
@@ -27,13 +26,12 @@ fn launch_command(current_exe: &Path, inside_flatpak: bool) -> Result<Command> {
             "run",
             &format!("--command={FUSION_BINARY}"),
             FUSION_APP_ID,
-            FUSION_NO_MUSIC_ARG,
         ]);
         return Ok(command);
     }
     let sibling = sibling_binary(current_exe)?;
     let mut command = processes::command(sibling);
-    command.arg(FUSION_NO_MUSIC_ARG);
+    command.process_group(0);
     Ok(command)
 }
 
@@ -87,7 +85,7 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args, [FUSION_NO_MUSIC_ARG]);
+        assert!(args.is_empty());
 
         std::fs::remove_file(&fusion).unwrap();
         assert!(launch_command(&hermes, false).is_err());
@@ -110,7 +108,6 @@ mod tests {
                 "run",
                 "--command=sen614-fusion",
                 "io.github.senetico.Sen614",
-                FUSION_NO_MUSIC_ARG,
             ]
         );
     }

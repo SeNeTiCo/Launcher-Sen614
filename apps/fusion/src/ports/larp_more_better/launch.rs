@@ -37,6 +37,7 @@ pub struct LaunchParams<'a> {
     pub prefix: &'a str,
     pub save_dir: &'a Path,
     pub console: ConsoleProfile,
+    pub skip_intro: bool,
 }
 
 pub fn build_launch_spec(params: LaunchParams<'_>) -> LaunchSpec {
@@ -58,6 +59,7 @@ pub fn build_launch_spec(params: LaunchParams<'_>) -> LaunchSpec {
         params.prefix.into(),
         params.save_dir.as_os_str().to_os_string(),
         params.console.as_arg().into(),
+        if params.skip_intro { "1" } else { "0" }.into(),
     ];
     LaunchSpec {
         program: "/usr/bin/systemd-inhibit".into(),
@@ -133,6 +135,7 @@ pub fn dry_run_lines() -> Result<Vec<String>> {
         prefix: WINE_PREFIX,
         save_dir: &save_root,
         console: config.console,
+        skip_intro: config.skip_intro,
     });
     let invocation = engine_invocation(config.console, contract::CpuVariant::X86_64V3);
     let mut lines = vec![
@@ -217,20 +220,31 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
         std::process::id()
     ));
     let mut log_file = open_log(&log_path)?;
-    let start = format!(
-        "[sen614-fusion] larp-more-better start package={} version={} game={}\n",
-        package.display(),
-        _version,
-        game.directory.display()
-    );
+    let (proton, mesa, _prefix) = larp::runtime::larp_runtime(&xmem_root)?;
+    let compiler = larp::runtime::compiler(&xmem_root)?;
+    let diag = crate::diagnostics::LaunchDiagnostics {
+        port_name: contract::DISPLAY_NAME,
+        port_version: &_version,
+        package: &package,
+        game_dir: &game.directory,
+        title_id: game.title_id,
+        save_root: &save_root,
+        proton_dir: &proton,
+        mesa: &mesa,
+        compiler: &compiler,
+        console: config.console,
+        skip_intro: config.skip_intro,
+    };
+    let header = crate::diagnostics::format_launch_header(&diag);
     log_file
-        .write_all(start.as_bytes())
+        .write_all(header.as_bytes())
         .map_err(|error| LauncherError::io(&log_path, error))?;
+    for line in crate::diagnostics::ui_summary_lines(&diag, &log_path) {
+        progress(&line);
+    }
     let stderr_file = log_file
         .try_clone()
         .map_err(|error| LauncherError::io(&log_path, error))?;
-    let (proton, mesa, _prefix) = larp::runtime::larp_runtime(&xmem_root)?;
-    let compiler = larp::runtime::compiler(&xmem_root)?;
     let state_dir = home.join("state");
     let spec = build_launch_spec(LaunchParams {
         port_home: &home,
@@ -243,6 +257,7 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
         prefix: WINE_PREFIX,
         save_dir: &save_root,
         console: config.console,
+        skip_intro: config.skip_intro,
     });
     progress("Iniciando larp-more-better");
     let mut command = spec.to_command(host::inside_flatpak());
@@ -263,6 +278,9 @@ pub fn launch(progress: &dyn Fn(&str)) -> Result<LaunchOutcome> {
     );
     if let Ok(mut file) = OpenOptions::new().append(true).open(&log_path) {
         let _ = file.write_all(finish.as_bytes());
+    }
+    for line in crate::diagnostics::extract_highlights(&log_path) {
+        progress(&line);
     }
     Ok(LaunchOutcome {
         log: log_path,
@@ -291,6 +309,7 @@ mod tests {
             prefix: WINE_PREFIX,
             save_dir: Path::new("/root/fusion/ports/larp_more_better/state/data"),
             console: ConsoleProfile::SeriesS,
+            skip_intro: false,
         });
         assert_eq!(spec.program, OsString::from("/usr/bin/systemd-inhibit"));
         assert_eq!(spec.cwd, Path::new("/root/fusion/ports/larp_more_better"));
@@ -326,6 +345,7 @@ mod tests {
                 "prefix-larp-more-better",
                 "/root/fusion/ports/larp_more_better/state/data",
                 "series-s",
+                "0",
             ]
         );
     }
@@ -349,9 +369,10 @@ mod tests {
         assert!(SCRIPT.contains(
             r#"exec /proton/bin/wine "$variant_exe" run "Z:\game\game_scarlett_master.exe" --execute --console "$console" --config "Z:\state\lmb.toml" --progress-file "Z:\state\logs\prewarm-progress.json" --"#
         ));
-        assert_eq!(SCRIPT.matches("LARP_").count(), 2);
+        assert_eq!(SCRIPT.matches("LARP_").count(), 3);
         assert_eq!(SCRIPT.matches("LARP_CACHE_DIR").count(), 1);
         assert_eq!(SCRIPT.matches("LARP_DATA_DIR").count(), 1);
+        assert_eq!(SCRIPT.matches("LARP_SKIP_INTRO").count(), 1);
         assert!(!SCRIPT.contains("LARP_AMD_GLASS_PREPASS"));
         assert!(!SCRIPT.contains("LARP_CONSOLE"));
         assert!(!SCRIPT.contains("LARP_DSTORAGE"));
@@ -372,7 +393,9 @@ mod tests {
             prefix: WINE_PREFIX,
             save_dir: Path::new("/d"),
             console: ConsoleProfile::SeriesX,
+            skip_intro: true,
         });
-        assert_eq!(spec.args.last().unwrap(), &OsString::from("series-x"));
+        assert_eq!(spec.args[spec.args.len() - 2], OsString::from("series-x"));
+        assert_eq!(spec.args.last().unwrap(), &OsString::from("1"));
     }
 }

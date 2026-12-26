@@ -1,4 +1,5 @@
 pub mod config;
+pub mod diagnostics;
 pub mod folder_picker;
 pub mod i18n;
 pub mod packages;

@@ -11,6 +11,7 @@ mesa=$6
 prefix=$7
 saves=$8
 console=${9:-series-x}
+skip_intro=${10:-0}
 
 case "$console" in
     series-x|series-s) ;;
@@ -109,6 +110,11 @@ for link in /dev/input/by-id/*-joystick /dev/input/by-path/*-joystick; do
 done
 printf 'Dispositivos de controle expostos: %s\n' "${#seen_controller[@]}"
 
+intro_env=()
+if [[ "$skip_intro" == "1" ]]; then
+    intro_env=(--setenv LARP_SKIP_INTRO 1)
+fi
+
 exec bwrap --unshare-all --die-with-parent --clearenv \
     --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /sys /sys \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
@@ -123,7 +129,7 @@ exec bwrap --unshare-all --die-with-parent --clearenv \
     --setenv WINEPREFIX "/state/$prefix" --setenv WINESERVER /proton/bin/wineserver \
     --setenv LD_LIBRARY_PATH /proton/lib/x86_64-linux-gnu \
     --setenv WINEDEBUG -all \
-    --setenv LARP_DATA_DIR 'Z:\saves' --setenv LARP_CACHE_DIR 'Z:\state\cache' \
+    --setenv LARP_DATA_DIR 'Z:\saves' --setenv LARP_CACHE_DIR 'Z:\state\cache' "${intro_env[@]}" \
     --setenv VKD3D_CONFIG pipeline_library_app_cache \
     --chdir /port -- /usr/bin/bash -eu -c '
         console=$1

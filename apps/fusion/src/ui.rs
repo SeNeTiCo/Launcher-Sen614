@@ -103,6 +103,7 @@ struct FusionApp {
     lmb_save_input: String,
     lmb_save_current: Option<PathBuf>,
     lmb_console: ConsoleProfile,
+    lmb_skip_intro: bool,
     lmb_advanced: bool,
     lmb_busy: bool,
     lmb_status_line: String,
@@ -152,6 +153,7 @@ enum LmbEvent {
 
 #[derive(Debug, Clone, Copy)]
 enum PickerTarget {
+    Game,
     LmbSave,
     LmbManual,
     LarpSave,
@@ -204,6 +206,7 @@ enum Message {
     LmbBrowseSave,
     LmbBrowseManual,
     LmbConsole(ConsoleProfile),
+    LmbSkipIntro(bool),
     LmbUseManual,
     LmbSaveSaveDirectory,
     LmbClearSave,
@@ -214,10 +217,13 @@ enum Message {
     PlayLmb,
     UpdateLmb,
     RollbackLmb,
+    CopyLmbLog,
+    OpenLmbLogsFolder,
     Language(crate::i18n::Language),
     ToggleMusic,
     OpenSettings,
     CloseSettings,
+    BrowseGame,
     OpenManager,
     Manager(ManagerMessage),
     Close,
@@ -291,6 +297,7 @@ impl Default for FusionApp {
             lmb_save_input: String::new(),
             lmb_save_current: None,
             lmb_console: ConsoleProfile::SeriesX,
+            lmb_skip_intro: false,
             lmb_advanced: false,
             lmb_busy: false,
             lmb_status_line: String::new(),
@@ -759,6 +766,7 @@ impl FusionApp {
                         .unwrap_or_default();
                     self.lmb_save_current = config.save_directory.clone();
                     self.lmb_console = config.console;
+                    self.lmb_skip_intro = config.skip_intro;
                 }
                 self.lmb_status = Some(status);
             }
@@ -859,6 +867,10 @@ impl FusionApp {
     ) -> Task<Message> {
         match result {
             Ok(Some(path)) => match target {
+                PickerTarget::Game => {
+                    self.game_input = path.display().to_string();
+                    self.update(Message::ValidateGame)
+                }
                 PickerTarget::LmbSave => {
                     self.lmb_save_input = path.display().to_string();
                     self.update(Message::LmbSaveSaveDirectory)
@@ -878,6 +890,9 @@ impl FusionApp {
             },
             Ok(None) => {
                 match target {
+                    PickerTarget::Game => {
+                        self.settings_status = "Seleção de pasta cancelada.".into();
+                    }
                     PickerTarget::LmbSave | PickerTarget::LmbManual => {
                         self.lmb_status_line = "Seleção de pasta cancelada.".into();
                     }
@@ -890,16 +905,20 @@ impl FusionApp {
             Err(error) => {
                 let message = format!("Erro no seletor de pastas: {error}");
                 match target {
+                    PickerTarget::Game => {
+                        self.settings_status = message;
+                    }
                     PickerTarget::LmbSave | PickerTarget::LmbManual => {
                         self.lmb_status_line = message.clone();
                         self.push_lmb_log(message);
+                        self.log_open = true;
                     }
                     PickerTarget::LarpSave | PickerTarget::LarpManual => {
                         self.larp_status_line = message.clone();
                         self.push_larp_log(message);
+                        self.log_open = true;
                     }
                 }
-                self.log_open = true;
                 Task::none()
             }
         }
@@ -1274,6 +1293,17 @@ impl FusionApp {
                 }
                 Task::none()
             }
+            Message::BrowseGame => {
+                if !self.settings_busy && !self.picker_busy {
+                    self.settings_status = "Escolha a pasta do jogo na janela do sistema…".into();
+                    self.start_picker(
+                        PickerTarget::Game,
+                        &self.translate("Escolher pasta do jogo"),
+                        picker_start_dir(&self.game_input),
+                    );
+                }
+                Task::none()
+            }
             Message::OpenManager => {
                 if !self.xmem_busy && !self.larp_busy && !self.lmb_busy {
                     self.manager.open = true;
@@ -1599,6 +1629,25 @@ impl FusionApp {
                 }
                 Task::none()
             }
+            Message::LmbSkipIntro(enabled) => {
+                if !self.lmb_busy {
+                    match lmb::set_skip_intro(enabled) {
+                        Ok(_) => {
+                            self.lmb_skip_intro = enabled;
+                            self.lmb_status_line = if enabled {
+                                "Pular abertura do jogo ativado.".into()
+                            } else {
+                                "Pular abertura do jogo desativado.".into()
+                            };
+                        }
+                        Err(error) => {
+                            self.lmb_status_line =
+                                format!("Não foi possível salvar a opção: {error}");
+                        }
+                    }
+                }
+                Task::none()
+            }
             Message::InstallLmb => {
                 self.lmb_confirm_play = false;
                 self.start_lmb_install(false);
@@ -1643,6 +1692,32 @@ impl FusionApp {
                         let _ = tx.send(LmbEvent::Done(result));
                     },
                 );
+                Task::none()
+            }
+            Message::CopyLmbLog => {
+                match crate::diagnostics::latest_lmb_log_sanitized(
+                    self.game_directory.as_deref(),
+                    self.lmb_save_current.as_deref(),
+                ) {
+                    Ok((path, sanitized)) => {
+                        self.lmb_status_line = format!(
+                            "Log sanitizado copiado para a área de transferência ({}).",
+                            path.file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("play.log")
+                        );
+                        iced::clipboard::write(sanitized)
+                    }
+                    Err(error) => {
+                        self.lmb_status_line = error.to_string();
+                        Task::none()
+                    }
+                }
+            }
+            Message::OpenLmbLogsFolder => {
+                if let Err(error) = crate::diagnostics::open_lmb_logs_folder() {
+                    self.lmb_status_line = error.to_string();
+                }
                 Task::none()
             }
             Message::Language(language) => {
@@ -2886,10 +2961,25 @@ impl FusionApp {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
+        let copy_log = button(self.localized_label("copy", "Copiar log (sanitizado)", 12))
+            .padding([6, 10])
+            .style(theme::secondary_button)
+            .on_press(Message::CopyLmbLog);
+        let open_logs = button(self.localized_label("folder", "Pasta de logs", 12))
+            .padding([6, 10])
+            .style(theme::secondary_button)
+            .on_press(Message::OpenLmbLogsFolder);
         let mut log_content = column![
-            self.localized_text("Status e log")
-                .size(14)
-                .color(theme::TEXT_PRIMARY),
+            row![
+                self.localized_text("Status e log")
+                    .size(14)
+                    .color(theme::TEXT_PRIMARY),
+                Space::new().width(Length::Fill),
+                copy_log,
+                open_logs,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8);
         if self.larp_progress.is_visible() {
@@ -3148,7 +3238,45 @@ impl FusionApp {
                             ]
                             .spacing(12)
                             .align_y(Alignment::Center),
-                        );
+                        )
+                        .push({
+                            let toggle = button(
+                                self.localized_text(if self.lmb_skip_intro {
+                                    "Ativado"
+                                } else {
+                                    "Desativado"
+                                })
+                                .size(13),
+                            )
+                            .padding([8, 16])
+                            .style(if self.lmb_skip_intro {
+                                theme::purple_button
+                            } else {
+                                theme::secondary_button
+                            });
+                            let toggle = if idle {
+                                toggle.on_press(Message::LmbSkipIntro(!self.lmb_skip_intro))
+                            } else {
+                                toggle
+                            };
+                            row![
+                                column![
+                                    self.localized_text("Pular abertura do jogo")
+                                        .size(14)
+                                        .color(theme::TEXT_PRIMARY),
+                                    self.localized_text(
+                                        "Pula os vídeos iniciais de abertura ao iniciar o larp-more-better."
+                                    )
+                                    .size(11)
+                                    .color(theme::TEXT_MUTED),
+                                ]
+                                .spacing(3)
+                                .width(Length::Fill),
+                                toggle,
+                            ]
+                            .spacing(12)
+                            .align_y(Alignment::Center)
+                        });
                 } else {
                     config = config.push(
                         self.localized_text("O pacote oficial v0.8.1 será baixado, verificado (SHA-256), extraído e validado. A pasta do jogo é configurada em Configurações.")
@@ -3314,10 +3442,25 @@ impl FusionApp {
         } else {
             self.lmb_logs.iter().cloned().collect::<Vec<_>>().join("\n")
         };
+        let copy_log = button(self.localized_label("copy", "Copiar log (sanitizado)", 12))
+            .padding([6, 10])
+            .style(theme::secondary_button)
+            .on_press(Message::CopyLmbLog);
+        let open_logs = button(self.localized_label("folder", "Pasta de logs", 12))
+            .padding([6, 10])
+            .style(theme::secondary_button)
+            .on_press(Message::OpenLmbLogsFolder);
         let mut log_content = column![
-            self.localized_text("Status e log")
-                .size(14)
-                .color(theme::TEXT_PRIMARY),
+            row![
+                self.localized_text("Status e log")
+                    .size(14)
+                    .color(theme::TEXT_PRIMARY),
+                Space::new().width(Length::Fill),
+                copy_log,
+                open_logs,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8);
         if self.lmb_progress.is_visible() {
@@ -3350,6 +3493,14 @@ impl FusionApp {
     }
 
     fn view_settings<'a>(&'a self) -> Element<'a, Message> {
+        let choose_game = button(self.localized_text("Escolher pasta…").size(14))
+            .padding([10, 16])
+            .style(theme::secondary_button);
+        let choose_game = if !self.settings_busy && !self.picker_busy {
+            choose_game.on_press(Message::BrowseGame)
+        } else {
+            choose_game
+        };
         let validate = button(self.localized_text("Validar e salvar").size(14))
             .padding([10, 16])
             .style(theme::purple_button);
@@ -3379,13 +3530,13 @@ impl FusionApp {
             ]
             .align_y(Alignment::Center),
             self.localized_text("Pasta do jogo").size(15).color(theme::TEXT_PRIMARY),
-            self.localized_text("Configuração global usada por todos os ports: Xmem, larp-xmem, larp-more-better e futuros.")
+            self.localized_text("Configuração global usada pelo larp-more-better e futuros ports.")
                 .size(12)
                 .color(theme::TEXT_MUTED),
             text_input(self.language.translate_static("Caminho da pasta do jogo"), &self.game_input)
                 .padding(10)
                 .on_input(Message::GameInput),
-            validate,
+            row![choose_game, validate].spacing(8),
             self.localized_text(&status).size(13).color(theme::TEXT_PRIMARY),
             self.localized_text("Cada port mantém a própria pasta de saves para evitar corrupção. Configure os saves em Configurar no port.")
                 .size(11)

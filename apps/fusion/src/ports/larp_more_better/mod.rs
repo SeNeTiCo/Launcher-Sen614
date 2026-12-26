@@ -9,7 +9,7 @@ pub use contract::{
 };
 pub use install::{
     StatusInfo, clear_save, dependency_plan, install, installed_package, rollback, select_manual,
-    select_save, set_console, status, validate_manual, validate_package,
+    select_save, set_console, set_skip_intro, status, validate_manual, validate_package,
 };
 pub use launch::{LaunchParams, build_launch_spec, dry_run_lines, launch};
 pub use update::update;

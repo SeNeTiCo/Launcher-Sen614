@@ -554,8 +554,8 @@ impl App {
                     self.fusion_prompt_open = false;
                     match fusion::launch() {
                         Ok(()) => {
-                            self.status = "Fusion aberto.".into();
-                            self.line(&self.status.clone());
+                            self.music.shutdown();
+                            return iced::exit();
                         }
                         Err(error) => {
                             self.status = format!("Não foi possível abrir o Fusion: {error}");
