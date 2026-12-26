@@ -2920,11 +2920,11 @@ impl FusionApp {
     fn view_lmb(&self) -> Element<'_, Message> {
         let idle = !self.lmb_busy;
         let game_configured = self.game_directory.is_some();
-        let (xmem_available, installed) = self
+        let (xmem_available, installed, manual) = self
             .lmb_status
             .as_ref()
-            .map(|status| (status.xmem_available(), status.installed))
-            .unwrap_or((false, false));
+            .map(|status| (status.xmem_available(), status.installed, status.manual))
+            .unwrap_or((false, false, false));
         let (status_label, status_color) = if self.lmb_busy {
             ("Trabalhando…", theme::ACCENT_PURPLE)
         } else if !xmem_available {
@@ -2965,7 +2965,24 @@ impl FusionApp {
             } else {
                 b
             };
-            Element::from(b)
+            if !manual {
+                let u = button(
+                    container(self.localized_text("Atualizar").size(14))
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .padding([11, 16])
+                .width(Length::Fixed(360.0))
+                .style(theme::purple_button);
+                let u = if idle {
+                    u.on_press(Message::UpdateLmb)
+                } else {
+                    u
+                };
+                column![b, u].spacing(8).into()
+            } else {
+                Element::from(b)
+            }
         } else {
             let b = button(
                 container(self.localized_text("Instalar larp-more-better").size(15))
